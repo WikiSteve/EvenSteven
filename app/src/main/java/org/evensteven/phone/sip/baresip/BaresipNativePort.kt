@@ -12,7 +12,8 @@ import org.evensteven.phone.model.VoipMessageStatus
  *
  * A native binding must mint a unique call ID for every call, even when
  * libbaresip recycles a pointer. Capture that ID when queuing each callback.
- * Deliver callbacks on the engine thread after the initiating method returns.
+ * Deliver callbacks on the engine thread. Only registration may report
+ * inline. Queue all other callbacks until the initiating method returns.
  * Never log account credentials or relay raw SIP traces to the UI.
  *
  * The real implementation would bind libbaresip (JNI or a CLI/control socket);
@@ -107,6 +108,7 @@ interface BaresipNativePort {
     sealed interface Event {
         data class Registration(
             val accountId: String,
+            val attemptId: Long,
             val state: RegistrationState,
             val detail: String = "",
         ) : Event
@@ -165,7 +167,11 @@ interface BaresipNativePort {
     fun addAccount(account: Account): Result
     fun updateAccount(account: Account): Result
     fun removeAccount(accountId: String): Result
-    fun register(accountId: String, refresh: Boolean): Result
+    /**
+     * Capture [attemptId] with the native request and echo it on every Registration
+     * callback, including inline callbacks. Never look it up by account at delivery.
+     */
+    fun register(accountId: String, refresh: Boolean, attemptId: Long): Result
 
     // ---- call lifecycle ----
     fun makeCall(accountId: String, target: String, video: Boolean): Result
