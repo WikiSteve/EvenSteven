@@ -531,6 +531,20 @@ class BaresipSipEngineTest {
     }
 
     @Test
+    fun restoredPreferencesCannotDisableMandatoryFallbackCodecs() {
+        val saved = listOf(
+            AudioCodecPreference("PCMU/8000/1", false),
+            AudioCodecPreference("OPUS/48000/2", false),
+            AudioCodecPreference("PCMA/8000/1", false),
+        )
+        engine.applyAudioCodecPreferences(saved)
+        assertEquals(
+            listOf(saved[0].copy(enabled = true), saved[1], saved[2].copy(enabled = true)),
+            port.preferences,
+        )
+    }
+
+    @Test
     fun muteHoldAndCodecsDelegate() {
         val key = startCall()
         engine.setMute(true)

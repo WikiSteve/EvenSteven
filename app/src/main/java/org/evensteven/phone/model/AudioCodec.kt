@@ -29,7 +29,7 @@ data class AudioCodecInfo(
 
     /** PCMU and PCMA (G.711) are universal PBX fallback codecs and must stay enabled to prevent SIP 488. */
     val isMandatoryFallback: Boolean
-        get() = mimeType.equals("PCMU", ignoreCase = true) || mimeType.equals("PCMA", ignoreCase = true)
+        get() = isMandatoryFallback(mimeType)
 
     val displaySubtitle: String
         get() {
@@ -39,6 +39,9 @@ data class AudioCodecInfo(
         }
 
     companion object {
+        fun isMandatoryFallback(mimeType: String): Boolean =
+            mimeType.equals("PCMU", ignoreCase = true) || mimeType.equals("PCMA", ignoreCase = true)
+
         fun keyOf(mimeType: String, clockRate: Int, channels: Int): String =
             "${mimeType.trim().uppercase()}/$clockRate/$channels"
 
