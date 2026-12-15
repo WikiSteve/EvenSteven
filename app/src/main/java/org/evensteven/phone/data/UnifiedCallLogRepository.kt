@@ -90,9 +90,8 @@ class UnifiedCallLogRepository(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS sip_call_logs")
-        db.execSQL("DROP TABLE IF EXISTS favorites")
-        onCreate(db)
+        // SQLiteOpenHelper owns the transaction and updates user_version on success.
+        migrateCallLog(oldVersion, newVersion) { db.execSQL(it) }
     }
 
     fun refreshAll() {
