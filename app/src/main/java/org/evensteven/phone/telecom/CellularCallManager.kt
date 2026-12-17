@@ -138,9 +138,15 @@ class CellularCallManager(
     private var isMuted: Boolean = false
 
     // Per-call assert-repair bookkeeping (mirrors the per-call callIds /
-    // callbacks maps): each call gets at most one framework audio assertion,
-    // reset when the call is added or released.
+    // callbacks maps): each call gets at most one framework audio repair
+    // sequence, reset when the call is added or released. A clean callback
+    // that needs no repair does not consume the assert, so a later transient
+    // mute on the same call can still be repaired once.
     private val audioAssertedCalls = HashSet<Call>()
+    // Per-call user-mute intent: set when the user toggles mute, cleared when
+    // the call is added/released. Prevents the assert from clearing an
+    // intentional user mute.
+    private val userMuteToggledCalls = HashSet<Call>()
     private var lastLoggedAudioState: LoggedAudioState? = null
     private var droppedBindingCallbacks = 0
 
@@ -178,6 +184,7 @@ class CellularCallManager(
         calls.add(call)
         callIds[call] = callId
         audioAssertedCalls.remove(call)
+        userMuteToggledCalls.remove(call)
         registerContactsObserver()
 
         val callback = object : Call.Callback() {
@@ -235,6 +242,7 @@ class CellularCallManager(
         calls.remove(call)
         callIds.remove(call)
         audioAssertedCalls.remove(call)
+        userMuteToggledCalls.remove(call)
         return true
     }
 
@@ -303,6 +311,7 @@ class CellularCallManager(
         dtmf.finish()
         resetAudioState()
         audioAssertedCalls.clear()
+        userMuteToggledCalls.clear()
         lastLoggedAudioState = null
         droppedBindingCallbacks = 0
         unregisterContactsObserver()
@@ -348,6 +357,9 @@ class CellularCallManager(
     fun toggleMute() {
         val next = !isMuted
         isMuted = next
+        primaryCallObject()?.let { call ->
+            if (next) userMuteToggledCalls.add(call) else userMuteToggledCalls.remove(call)
+        }
         runCatching { inCallService?.setMuted(next) }
         refreshState()
     }
@@ -893,32 +905,53 @@ class CellularCallManager(
     /**
      * Assert-repair from the S25 default-dialer cellular diagnosis: Telecom
      * engaged MODE_IN_CALL with earpiece route values and a transient
-     * mute=true at call start, leaving both directions silent. On the first
-     * audio callback of an ACTIVE call, clear a transient framework mute and
-     * force earpiece only when Bluetooth is NOT in the supported mask.
-     * Bluetooth in the mask is left alone: the user may have paired a headset
-     * intentionally. The per-call flag allows at most one assertion, so later
-     * callbacks can never loop the repair.
+     * mute=true at call start, leaving both directions silent. On an ACTIVE
+     * call, clear a transient framework mute (never when the user toggled
+     * mute on this call) and force earpiece only for an UNKNOWN/unspecified
+     * route when Bluetooth is NOT in the supported mask. Bluetooth/speaker/
+     * wired-headset routes are left alone. The one-shot flag is consumed only
+     * when a repair is actually performed, so a clean first callback cannot
+     * spend it and a later transient mute is still repaired once. At most one
+     * repair sequence per call.
      */
     @Suppress("DEPRECATION")
     private fun assertAudioStateForActiveCall(audioState: CallAudioState) {
         val call = primaryCallObject() ?: return
         if (call.stateCompat() != Call.STATE_ACTIVE) return
-        if (!audioAssertedCalls.add(call)) return
 
-        if (audioState.isMuted) {
+        val decision = CellularAudioAssertPolicy.decide(
+            route = routeClass(audioState.route),
+            isMuted = audioState.isMuted,
+            bluetoothSupported =
+                (audioState.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH) != 0,
+            userMuteToggled = userMuteToggledCalls.contains(call),
+            alreadyRepaired = audioAssertedCalls.contains(call)
+        )
+        if (!decision.needsRepair) return
+
+        // Consume the one-shot assert only for a real repair sequence.
+        audioAssertedCalls.add(call)
+
+        if (decision.clearMute) {
             Log.w(TAG, "audio assert: clearing transient framework mute")
             runCatching { inCallService?.setMuted(false) }
         }
-        val bluetoothSupported =
-            (audioState.supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH) != 0
-        if (audioState.route != CallAudioState.ROUTE_EARPIECE && !bluetoothSupported) {
+        if (decision.resetRouteToEarpiece) {
             Log.w(
                 TAG,
                 "audio assert: route=${mapRoute(audioState.route)} -> EARPIECE (BT not supported)"
             )
             runCatching { inCallService?.setAudioRoute(CallAudioState.ROUTE_EARPIECE) }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun routeClass(route: Int): CellularAudioAssertPolicy.RouteClass = when (route) {
+        CallAudioState.ROUTE_EARPIECE -> CellularAudioAssertPolicy.RouteClass.EARPIECE
+        CallAudioState.ROUTE_SPEAKER -> CellularAudioAssertPolicy.RouteClass.SPEAKER
+        CallAudioState.ROUTE_WIRED_HEADSET -> CellularAudioAssertPolicy.RouteClass.WIRED_HEADSET
+        CallAudioState.ROUTE_BLUETOOTH -> CellularAudioAssertPolicy.RouteClass.BLUETOOTH
+        else -> CellularAudioAssertPolicy.RouteClass.UNKNOWN
     }
 
     private fun mapPhase(state: Int): CallPhase = when (state) {
