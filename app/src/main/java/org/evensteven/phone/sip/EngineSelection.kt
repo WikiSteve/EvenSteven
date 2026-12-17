@@ -34,6 +34,19 @@ sealed class Selection {
 object EngineSelection {
 
     /**
+     * Category-only decision for switching an already-running engine (issue #47).
+     * Never carries a raw stored value. Nested so callers reference it as
+     * `EngineSelection.EngineSwitchDecision` (coordinator amendment: the trial
+     * patch declared it top-level but referenced it nested, which does not compile).
+     */
+    enum class EngineSwitchDecision {
+        KEEP_CURRENT,
+        SWITCH_ON_RESTART,
+        DEFERRED_ACTIVE_CALL,
+        UNAVAILABLE,
+    }
+
+    /**
      * The single kind constant for the engine bundled today. It lives
      * here because the kind enum lives here, and the coordinator builds
      * its available set and absent default from it. BARESIP joins the
@@ -77,6 +90,32 @@ object EngineSelection {
             Selection.Selected(kind)
         } else {
             Selection.Unavailable(SelectionUnavailableReason.NOT_AVAILABLE)
+        }
+    }
+
+    /**
+     * Decide whether a running engine may switch to the requested selection.
+     *
+     * Pure/category-only: reuses [resolve] and never surfaces the raw stored
+     * value. [hasActiveOrPendingCall] is provided by the caller (coordinator
+     * state); when true, a different selected engine is deferred rather than
+     * switched.
+     */
+    fun decideSwitch(
+        rawPresent: Boolean,
+        raw: String?,
+        available: Set<SipEngineKind>,
+        absentDefault: SipEngineKind?,
+        currentKind: SipEngineKind,
+        hasActiveOrPendingCall: Boolean,
+    ): EngineSwitchDecision {
+        return when (val selection = resolve(rawPresent, raw, available, absentDefault)) {
+            is Selection.Unavailable -> EngineSwitchDecision.UNAVAILABLE
+            is Selection.Selected -> when {
+                selection.kind == currentKind -> EngineSwitchDecision.KEEP_CURRENT
+                hasActiveOrPendingCall -> EngineSwitchDecision.DEFERRED_ACTIVE_CALL
+                else -> EngineSwitchDecision.SWITCH_ON_RESTART
+            }
         }
     }
 }

@@ -146,4 +146,146 @@ class EngineSelectionTest {
         assertEquals("linphone", EngineSelection.logToken(SipEngineKind.LINPHONE))
         assertEquals("baresip", EngineSelection.logToken(SipEngineKind.BARESIP))
     }
+
+    // --- decideSwitch matrix (issue #47) -----------------------------------
+    // Category-only: no raw stored value in the result. Uses resolve() internally.
+
+    @Test
+    fun decideSwitchAbsentRawSameAsCurrentKeepsCurrent() {
+        val bothCalls = listOf(false, true)
+        for (active in bothCalls) {
+            assertEquals(
+                "absent raw resolves to default=current; active=$active",
+                EngineSelection.EngineSwitchDecision.KEEP_CURRENT,
+                EngineSelection.decideSwitch(
+                    rawPresent = false,
+                    raw = null,
+                    available = linphoneOnly,
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun decideSwitchAbsentRawDefaultUnavailableIsUnavailable() {
+        for (active in listOf(false, true)) {
+            assertEquals(
+                "absent raw with unavailable default; active=$active",
+                EngineSelection.EngineSwitchDecision.UNAVAILABLE,
+                EngineSelection.decideSwitch(
+                    rawPresent = false,
+                    raw = null,
+                    available = emptySet(),
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun decideSwitchSameSelectedKeepsCurrent() {
+        for (active in listOf(false, true)) {
+            assertEquals(
+                "selected == current; active=$active",
+                EngineSelection.EngineSwitchDecision.KEEP_CURRENT,
+                EngineSelection.decideSwitch(
+                    rawPresent = true,
+                    raw = "LINPHONE",
+                    available = linphoneOnly,
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun decideSwitchDifferentSelectedNoActiveCallSwitchesOnRestart() {
+        assertEquals(
+            EngineSelection.EngineSwitchDecision.SWITCH_ON_RESTART,
+            EngineSelection.decideSwitch(
+                rawPresent = true,
+                raw = "BARESIP",
+                available = both,
+                absentDefault = SipEngineKind.LINPHONE,
+                currentKind = SipEngineKind.LINPHONE,
+                hasActiveOrPendingCall = false,
+            )
+        )
+    }
+
+    @Test
+    fun decideSwitchDifferentSelectedWithActiveCallDefers() {
+        assertEquals(
+            EngineSelection.EngineSwitchDecision.DEFERRED_ACTIVE_CALL,
+            EngineSelection.decideSwitch(
+                rawPresent = true,
+                raw = "BARESIP",
+                available = both,
+                absentDefault = SipEngineKind.LINPHONE,
+                currentKind = SipEngineKind.LINPHONE,
+                hasActiveOrPendingCall = true,
+            )
+        )
+    }
+
+    @Test
+    fun decideSwitchUnavailableUnknownValueIsUnavailable() {
+        for (active in listOf(false, true)) {
+            assertEquals(
+                "unknown value must be unavailable; active=$active",
+                EngineSelection.EngineSwitchDecision.UNAVAILABLE,
+                EngineSelection.decideSwitch(
+                    rawPresent = true,
+                    raw = "bogus",
+                    available = both,
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun decideSwitchUnavailableKnownButNotAvailableIsUnavailable() {
+        for (active in listOf(false, true)) {
+            assertEquals(
+                "known but unavailable; active=$active",
+                EngineSelection.EngineSwitchDecision.UNAVAILABLE,
+                EngineSelection.decideSwitch(
+                    rawPresent = true,
+                    raw = "BARESIP",
+                    available = linphoneOnly,
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
+
+    @Test
+    fun decideSwitchPresentBlankIsUnavailable() {
+        for (active in listOf(false, true)) {
+            assertEquals(
+                "present blank must be unavailable; active=$active",
+                EngineSelection.EngineSwitchDecision.UNAVAILABLE,
+                EngineSelection.decideSwitch(
+                    rawPresent = true,
+                    raw = "   ",
+                    available = linphoneOnly,
+                    absentDefault = SipEngineKind.LINPHONE,
+                    currentKind = SipEngineKind.LINPHONE,
+                    hasActiveOrPendingCall = active,
+                )
+            )
+        }
+    }
 }

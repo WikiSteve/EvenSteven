@@ -115,11 +115,17 @@ class UnifiedCallCoordinator(
     // Log token for the current engine instance (e.g. "linphone"); set on
     // successful construction, cleared on disposal. Used for category-only logs.
     private var engineLogToken: String? = null
+    // Kind of the current engine instance; paired with engineLogToken.
+    private var engineKind: SipEngineKind? = null
 
     // Last unavailable selection key (rawPresent + raw + available) already
     // latched/logged in ensureEngine; internal only — the raw stored value
     // is never logged. Reset whenever a call resolves Selected.
     private var lastUnavailableSelectionKey: Triple<Boolean, String?, Set<SipEngineKind>>? = null
+
+    // Last switch decision key (decision, currentKind, hasActiveOrPendingCall)
+    // already logged for the running engine; category-only, no raw stored value.
+    private var lastEngineSwitchDecisionKey: Triple<EngineSelection.EngineSwitchDecision, SipEngineKind, Boolean>? = null
 
     /** Thread key currently open in the foreground UI (suppresses redundant notifications for that thread). */
     @Volatile
@@ -654,7 +660,35 @@ class UnifiedCallCoordinator(
     // ---------------------------------------------------------------- SIP Engine Management
 
     private fun ensureEngine(): SipEngine? {
-        engine?.let { return it }
+        val existing = engine
+        if (existing != null) {
+            val availableEngines = setOf(EngineSelection.currentKind)
+            val rawChoice = settingsRepository.current.sipEngineChoiceRaw
+            val hasActiveOrPendingCall =
+                _sipActiveCall.value != null ||
+                    _sipSecondaryLeg.value != null ||
+                    pendingSipOutgoing.isBusy()
+            val currentKind = engineKind ?: EngineSelection.currentKind
+            val decision = EngineSelection.decideSwitch(
+                rawPresent = rawChoice != null,
+                raw = rawChoice,
+                available = availableEngines,
+                absentDefault = EngineSelection.currentKind,
+                currentKind = currentKind,
+                hasActiveOrPendingCall = hasActiveOrPendingCall,
+            )
+            if (decision != EngineSelection.EngineSwitchDecision.KEEP_CURRENT) {
+                val key = Triple(decision, currentKind, hasActiveOrPendingCall)
+                if (key != lastEngineSwitchDecisionKey) {
+                    lastEngineSwitchDecisionKey = key
+                    onSipLog("engine switch ${decision.name.lowercase(Locale.ROOT)} engine=${EngineSelection.logToken(currentKind)}")
+                }
+                // Keep the live engine instance; never construct or fall back.
+                return existing
+            }
+            lastEngineSwitchDecisionKey = null
+            return existing
+        }
         // Resolve before invoking the factory: an unavailable selection
         // constructs nothing and never falls back to another engine.
         // Available is the single-entry set of today; BARESIP joins only
@@ -694,8 +728,10 @@ class UnifiedCallCoordinator(
             val instance = createSipEngine(binding)
             createdInstance = instance
             engine = instance
+            engineKind = selectedKind
             engineInitError = null
             engineLogToken = EngineSelection.logToken(selectedKind)
+            lastEngineSwitchDecisionKey = null
             onSipLog("engine=${engineLogToken}")
             val savedCodecs = settingsRepository.current.audioCodecPreferences
             if (savedCodecs.isNotEmpty()) {
@@ -903,6 +939,8 @@ class UnifiedCallCoordinator(
         val activeCallId = _sipActiveCall.value?.callId
         engine = null
         engineLogToken = null
+        engineKind = null
+        lastEngineSwitchDecisionKey = null
         if (activeCallId != null) {
             clearSipActiveCall(activeCallId)
         } else {
