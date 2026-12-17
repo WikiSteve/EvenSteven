@@ -29,6 +29,7 @@ import org.junit.Test
  *  - Proximity-sensor lock predicate matrix.
  *  - Avatar initial edge cases (blank / sip: / sips: / '@' / digits / names).
  *  - Caller-source-label visibility matrix (issue #37 A3 staging).
+ *  - Caller-source badge matrix (issue #37 icon-only badge).
  *  - Two-route audio toggle cycle and when the route dialog replaces it.
  *  - Duration formatting, elapsed seconds, timer-tick gating/clamping.
  *  - Stale-call guard negatives: mismatched id, mismatched transport, blank.
@@ -593,6 +594,127 @@ class InCallRegressionTest {
         assertFalse(visible(CallerNameSource.UNKNOWN, allowsName = true))
         assertFalse(callerSourceLabelVisible(null as UnifiedCallInfo?, presentationAllowsName = true))
         assertFalse(callerSourceLabelVisible(null as UnifiedCallInfo?, presentationAllowsName = false))
+    }
+
+    // ------------------------------------------------- caller source badge (issue #37)
+
+    @Test
+    fun callerSourceBadgeMatrixForEverySourceAndPresentation() {
+        // Full matrix: a badge only for CONTACT/NETWORK when the name may show.
+        // NUMBER is mapped to its own badge but is still gated off by
+        // callerSourceLabelVisible (a text label would merely repeat the
+        // number), so it yields no badge under the current policy.
+        val mapped = mapOf(
+            CallerNameSource.CONTACT to CallerSourceBadge.CONTACT,
+            CallerNameSource.NETWORK to CallerSourceBadge.NETWORK
+        )
+        for (source in CallerNameSource.entries) {
+            for (allowsName in listOf(true, false)) {
+                val call = unifiedCall().copy(nameSource = source)
+                assertEquals(
+                    "source=$source allowsName=$allowsName",
+                    if (allowsName) mapped[source] else null,
+                    callerSourceBadge(call, presentationAllowsName = allowsName)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun callerSourceBadgeHidesUnknownAndConferenceSources() {
+        for (source in listOf(CallerNameSource.UNKNOWN, CallerNameSource.CONFERENCE)) {
+            for (allowsName in listOf(true, false)) {
+                assertNull(
+                    "$source must never show a badge",
+                    callerSourceBadge(
+                        unifiedCall().copy(nameSource = source),
+                        presentationAllowsName = allowsName
+                    )
+                )
+            }
+        }
+    }
+
+    @Test
+    fun callerSourceBadgeNullCallNeverShows() {
+        assertNull(callerSourceBadge(null as UnifiedCallInfo?, presentationAllowsName = true))
+        assertNull(callerSourceBadge(null as UnifiedCallInfo?, presentationAllowsName = false))
+    }
+
+    @Test
+    fun callerSourceBadgeIsGatedExactlyByCallerSourceLabelVisible() {
+        // The badge must never outlive the label decision: whenever a badge is
+        // returned, the label predicate must be true for the same inputs. For
+        // the badged sources the converse also holds. (SIP_FROM is
+        // label-visible today but intentionally has no badge in this slice.)
+        for (source in CallerNameSource.entries) {
+            for (allowsName in listOf(true, false)) {
+                val call = unifiedCall().copy(nameSource = source)
+                val labelVisible = callerSourceLabelVisible(call, presentationAllowsName = allowsName)
+                val badge = callerSourceBadge(call, presentationAllowsName = allowsName)
+                if (badge != null) {
+                    assertTrue("source=$source allowsName=$allowsName badge requires label", labelVisible)
+                }
+                if (source == CallerNameSource.CONTACT || source == CallerNameSource.NETWORK) {
+                    assertEquals(
+                        "source=$source allowsName=$allowsName",
+                        labelVisible,
+                        badge != null
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun callerSourceBadgeNeverPresentsNetworkNameAsContact() {
+        // A caller-supplied CNAP name is not independently verified: it must
+        // get the NETWORK badge, never the saved-contact one.
+        val network = callerSourceBadge(
+            unifiedCall(remoteName = "Alice").copy(nameSource = CallerNameSource.NETWORK),
+            presentationAllowsName = true
+        )
+        assertEquals(CallerSourceBadge.NETWORK, network)
+        assertTrue(
+            "a network-provided name must not be badged as a saved contact",
+            network != CallerSourceBadge.CONTACT
+        )
+    }
+
+    @Test
+    fun callerSourceBadgeFollowsShowNameFromPresentationDecision() {
+        val allowedName = presentationAllowsIdentity(CallerPresentation.ALLOWED, CallerPresentation.ALLOWED)
+        assertTrue(allowedName.showName)
+        assertEquals(
+            CallerSourceBadge.CONTACT,
+            callerSourceBadge(
+                unifiedCall().copy(nameSource = CallerNameSource.CONTACT),
+                presentationAllowsName = allowedName.showName
+            )
+        )
+
+        // Number visible, but name presentation restricted / payphone: no badge.
+        for (namePres in listOf(CallerPresentation.RESTRICTED, CallerPresentation.PAYPHONE)) {
+            val decision = presentationAllowsIdentity(CallerPresentation.ALLOWED, namePres)
+            assertTrue(decision.showNumber)
+            assertFalse(decision.showName)
+            assertNull(
+                "namePres=$namePres must hide the badge",
+                callerSourceBadge(
+                    unifiedCall().copy(nameSource = CallerNameSource.NETWORK),
+                    presentationAllowsName = decision.showName
+                )
+            )
+        }
+
+        val bothRestricted = presentationAllowsIdentity(CallerPresentation.RESTRICTED, CallerPresentation.RESTRICTED)
+        assertFalse(bothRestricted.showName)
+        assertNull(
+            callerSourceBadge(
+                unifiedCall().copy(nameSource = CallerNameSource.CONTACT),
+                presentationAllowsName = bothRestricted.showName
+            )
+        )
     }
 
     // ---------------------------------------------------------------- audio route cycle

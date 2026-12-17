@@ -188,6 +188,41 @@ fun callerSourceLabelVisible(source: CallerNameSource, presentationAllowsName: B
 fun callerSourceLabelVisible(call: UnifiedCallInfo?, presentationAllowsName: Boolean): Boolean =
     call != null && callerSourceLabelVisible(call.nameSource, presentationAllowsName)
 
+/**
+ * Icon-only caller-source badge for the live in-call summary (issue #37 badge
+ * slice). [NUMBER] stands for a dialed-number/hash identity, not a name.
+ */
+enum class CallerSourceBadge { CONTACT, NETWORK, NUMBER }
+
+/**
+ * Badge for the source of [call]'s displayed name, or null when none may show.
+ *
+ * Gated by [callerSourceLabelVisible] exactly: a null call, a disallowed name
+ * presentation, or any source that predicate hides yields null. Mapping:
+ * [CallerNameSource.CONTACT] -> [CallerSourceBadge.CONTACT],
+ * [CallerNameSource.NETWORK] -> [CallerSourceBadge.NETWORK],
+ * [CallerNameSource.NUMBER] -> [CallerSourceBadge.NUMBER]; UNKNOWN, CONFERENCE
+ * and every other source map to null. Note [callerSourceLabelVisible]
+ * currently hides NUMBER (a text label would merely repeat the number), so a
+ * NUMBER source renders no badge today; keeping the mapping here makes the
+ * badge follow the label policy automatically if that policy changes.
+ * NETWORK is caller-supplied (CNAP) and must never be presented as a
+ * verified contact: it gets its own badge and icon.
+ */
+fun callerSourceBadge(call: UnifiedCallInfo?, presentationAllowsName: Boolean): CallerSourceBadge? {
+    if (call == null || !callerSourceLabelVisible(call, presentationAllowsName)) return null
+    return when (call.nameSource) {
+        CallerNameSource.CONTACT -> CallerSourceBadge.CONTACT
+        CallerNameSource.NETWORK -> CallerSourceBadge.NETWORK
+        CallerNameSource.NUMBER -> CallerSourceBadge.NUMBER
+        CallerNameSource.UNKNOWN,
+        CallerNameSource.CONFERENCE -> null
+        // SIP_FROM, SYSTEM_CACHED and future values: fail closed until
+        // deliberately classified here.
+        else -> null
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Audio route
 // ---------------------------------------------------------------------------
@@ -505,6 +540,13 @@ object InCallLogic {
     /** Delegates to the top-level [avatarInitial]. */
     fun avatarInitial(remoteName: String?): String? =
         org.evensteven.phone.ui.incall.avatarInitial(remoteName)
+
+    /** Delegates to the top-level [callerSourceBadge] (issue #37 icon-only badge). */
+    fun callerSourceBadge(
+        call: UnifiedCallInfo?,
+        presentationAllowsName: Boolean
+    ): CallerSourceBadge? =
+        org.evensteven.phone.ui.incall.callerSourceBadge(call, presentationAllowsName)
 
     /** Delegates to the top-level [nextAudioRoute]. */
     fun nextAudioRoute(current: AudioRoute): AudioRoute =

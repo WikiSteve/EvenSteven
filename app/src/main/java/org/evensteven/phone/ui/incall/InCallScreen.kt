@@ -125,7 +125,15 @@ internal fun PixelInCallScreen(
     onMerge: () -> Unit,
     onSelectAudioRoute: (AudioRoute) -> Unit,
     dtmfTyped: String,
-    onDtmfDigit: (Char) -> Unit
+    onDtmfDigit: (Char) -> Unit,
+    /**
+     * Whether the caller-name presentation policy allows the name to show
+     * (issue #29 `presentationAllowsIdentity(...).showName`). Gates the
+     * caller-source badge exactly like the staged caller-source label. The
+     * default mirrors this screen's existing unconditional name display; a
+     * caller that has the presentation decision should pass it explicitly.
+     */
+    presentationAllowsName: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -466,15 +474,32 @@ internal fun PixelInCallScreen(
             Spacer(Modifier.height(if (showKeypad) 8.dp else 28.dp))
 
             // Caller Identity (compacts cleanly when DTMF keypad is open on small screens)
-            Text(
-                text = call.remoteName.ifBlank { call.remoteNumber },
-                style = if (showKeypad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.Normal,
-                textAlign = TextAlign.Center,
-                maxLines = if (showKeypad) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            val callerBadge = InCallLogic.callerSourceBadge(call, presentationAllowsName)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = call.remoteName.ifBlank { call.remoteNumber },
+                    style = if (showKeypad) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (showKeypad) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (callerBadge != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = callerSourceBadgeIcon(callerBadge),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(if (showKeypad) 20.dp else 24.dp)
+                    )
+                }
+            }
 
             if (!showKeypad && call.remoteNumber.isNotBlank() && call.remoteNumber != call.remoteName) {
                 Spacer(Modifier.height(4.dp))
@@ -1168,4 +1193,15 @@ private fun audioRouteIcon(route: AudioRoute): ImageVector = when (route) {
     AudioRoute.SPEAKER -> Icons.AutoMirrored.Rounded.VolumeUp
     AudioRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
     AudioRoute.WIRED_HEADSET -> Icons.Rounded.HeadsetMic
+}
+
+/**
+ * Icon-only caller-source badge (issue #37): person for a saved contact, the
+ * SIM/signal mark for a caller-supplied network name, dialpad for a number.
+ * Decorative (contentDescription is null at the call site); no text label.
+ */
+private fun callerSourceBadgeIcon(badge: CallerSourceBadge): ImageVector = when (badge) {
+    CallerSourceBadge.CONTACT -> Icons.Rounded.Person
+    CallerSourceBadge.NETWORK -> Icons.Rounded.SimCard
+    CallerSourceBadge.NUMBER -> Icons.Rounded.Dialpad
 }
