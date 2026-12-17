@@ -77,6 +77,23 @@ class Case(unittest.TestCase):
             "fun F() { Text(text = stringResource(R.string.hello)) }\n",
         )
 
+    def write_plurals(self, qual, blocks):
+        """blocks: list of (plurals_name, [(quantity, value), ...])"""
+        body = "".join(
+            f'    <plurals name="{name}">\n'
+            + "".join(
+                f'        <item quantity="{q}">{v}</item>\n' for q, v in items
+            )
+            + "    </plurals>\n"
+            for name, items in blocks
+        )
+        return self.write(
+            f"app/src/main/res/{qual}/strings.xml",
+            '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            + body
+            + "</resources>\n",
+        )
+
     def write_allowlist(self, entries):
         self.write(
             "scripts/locale_allowlist.txt",
@@ -150,6 +167,168 @@ class ParityTests(Case):
         r = run_checker(self.root)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("parity-stale-locale", r.stdout)
+
+
+class PluralQuantityTests(Case):
+    def _base_with_plurals(self):
+        self.write_plurals(
+            "values",
+            [
+                ("msgs", [("one", "%d message"), ("other", "%d messages"), ("few", "%d few")]),
+            ],
+        )
+        self.write_plurals(
+            "values-de",
+            [
+                ("msgs", [("one", "%d Nachricht"), ("other", "%d Nachrichten")]),
+            ],
+        )
+
+    def test_missing_plural_quantity_fails(self):
+        self._base_with_plurals()
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-plural-quantity", r.stdout)
+        self.assertIn("'few'", r.stdout)
+
+    def test_missing_plural_quantity_json_shape(self):
+        self._base_with_plurals()
+        r = run_checker(self.root, "--json")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        data = json.loads(r.stdout)
+        matches = [f for f in data["findings"] if f["rule"] == "parity-plural-quantity"]
+        self.assertEqual(len(matches), 1)
+        f = matches[0]
+        self.assertEqual(set(f), {"path", "line", "rule", "severity", "message"})
+        self.assertEqual(f["severity"], "fail")
+        self.assertEqual(data["summary"]["failures"], 1)
+        self.assertEqual(data["summary"]["total"], 1)
+        self.assertEqual(data["summary"]["by_rule"].get("parity-plural-quantity"), 1)
+
+    def test_extra_plural_quantity_warn_non_strict(self):
+        self.write_plurals(
+            "values",
+            [("msgs", [("one", "%d message"), ("other", "%d messages")])],
+        )
+        self.write_plurals(
+            "values-de",
+            [
+                ("msgs", [("one", "%d Nachricht"), ("other", "%d Nachrichten"),
+                          ("few", "%d wenige")]),
+            ],
+        )
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("parity-extra", r.stdout)
+        self.assertIn("failures=0", r.stdout)
+
+    def test_extra_plural_quantity_strict_fails(self):
+        self.write_plurals(
+            "values",
+            [("msgs", [("one", "%d message"), ("other", "%d messages")])],
+        )
+        self.write_plurals(
+            "values-de",
+            [
+                ("msgs", [("one", "%d Nachricht"), ("other", "%d Nachrichten"),
+                          ("few", "%d wenige")]),
+            ],
+        )
+        r = run_checker(self.root, "--strict")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-extra", r.stdout)
+        self.assertIn("failures=1", r.stdout)
+
+    def test_plural_quantities_match_clean(self):
+        self.write_plurals(
+            "values",
+            [("msgs", [("one", "%d message"), ("other", "%d messages")])],
+        )
+        self.write_plurals(
+            "values-de",
+            [("msgs", [("one", "%d Nachricht"), ("other", "%d Nachrichten")])],
+        )
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-plural-quantity", r.stdout)
+        self.assertNotIn("parity-extra", r.stdout)
+
+
+class FormatArgTests(Case):
+    def _write_both(self, base_val, loc_val, key="fmt"):
+        self.write_strings("values", [(key, base_val)])
+        self.write_strings("values-de", [(key, loc_val)])
+
+    def test_format_type_mismatch_fails(self):
+        self._write_both("Hello %1$s, %2$d messages", "Hallo %1$s, %2$s Nachrichten")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-format-args", r.stdout)
+
+    def test_sequential_count_mismatch_fails(self):
+        self._write_both("%s and %s", "%s und anders")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-format-args", r.stdout)
+
+    def test_sequential_count_match_clean(self):
+        self._write_both("%s and %s", "%s und %s")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_positional_reorder_accepted(self):
+        self._write_both("%2$s and %1$s", "%2$s und %1$s")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_positional_true_reorder_accepted(self):
+        # Genuine reordering across locales must compare as a multiset.
+        self._write_both("%1$s has %2$d messages", "%2$d Nachrichten fuer %1$s")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_percent_escape_not_counted(self):
+        # %% is an escape, not an argument; base has 1 arg, locale must too.
+        self._write_both("100%% %1$s", "100%% %1$s erledigt")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_percent_escape_mismatch_fails(self):
+        # Base has a real %2$s; locale dropped it and only kept %% escapes.
+        self._write_both("100%% %2$s %1$s", "100%% erledigt")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-format-args", r.stdout)
+
+    def test_format_args_json_shape(self):
+        self._write_both("Hello %1$s %2$d", "Hallo %1$s %2$s")
+        r = run_checker(self.root, "--json")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        data = json.loads(r.stdout)
+        matches = [f for f in data["findings"] if f["rule"] == "parity-format-args"]
+        self.assertEqual(len(matches), 1)
+        f = matches[0]
+        self.assertEqual(set(f), {"path", "line", "rule", "severity", "message"})
+        self.assertEqual(f["severity"], "fail")
+        self.assertEqual(data["summary"]["failures"], 1)
+        self.assertEqual(data["summary"]["total"], 1)
+
+    def test_plurals_item_format_args_mismatch_fails(self):
+        self.write_plurals(
+            "values",
+            [("msgs", [("one", "%d message"), ("other", "%d messages")])],
+        )
+        self.write_plurals(
+            "values-de",
+            [("msgs", [("one", "%s Nachricht"), ("other", "%d Nachrichten")])],
+        )
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("parity-format-args", r.stdout)
 
 
 class HardcodedTests(Case):

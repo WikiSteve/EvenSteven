@@ -16,6 +16,14 @@ Rules:
   parity-duplicate   FAIL  duplicate <string> key within one qualifier dir
   parity-missing     FAIL  locale dir missing keys present in base values/
   parity-extra       WARN  locale key not in base (FAIL with --strict)
+  parity-plural-quantity FAIL  base <plurals> quantity missing from a locale's
+                            plurals entry (issue #9). Locale-only quantities
+                            are reported as parity-extra (WARN, FAIL --strict).
+  parity-format-args FAIL  <string>/<plurals item> present in both base and
+                            locale whose format-argument multiset
+                            (index + conversion) differs (issue #9). Positional
+                            reordering (%2$s %1$s) is accepted; %% escapes
+                            are not arguments.
   parity-empty       FAIL  empty/whitespace-only <string> value
   parity-stale-locale WARN locale dir not listed in res/xml/locales_config.xml
                            (when present; iw<->he and zh-rCN<->zh-CN mapped)
@@ -65,6 +73,10 @@ CONTENT_DESC_RE = re.compile(r'contentDescription\s*=\s*"((?:\\.|[^"\\])*)"')
 TOAST_RE = re.compile(r"Toast\.makeText\s*\(")
 LOG_RE = re.compile(r"\bLog\s*\.|\bprintln\s*\(")
 STRING_NAME_RE = re.compile(r"""<string\b[^>]*\bname\s*=\s*(?:"([^"]+)"|'([^']+)')""")
+PLURALS_NAME_RE = re.compile(r"""<plurals\b[^>]*\bname\s*=\s*(?:"([^"]+)"|'([^']+)')""")
+PLURALS_ITEM_RE = re.compile(
+    r"""<item\b[^>]*\bquantity\s*=\s*(?:"([^"]+)"|'([^']+)')"""
+)
 
 RTL_TOKEN_RE = re.compile(
     r"\b(?:layout_marginLeft|layout_marginRight|layout_alignParentLeft"
@@ -336,14 +348,118 @@ def short_literal(literal, limit=120):
     return r if len(r) <= limit else r[: limit - 3] + "..."
 
 
+# ---------------------------------------------------------------- format args
+
+FORMAT_SPEC_RE = re.compile(
+    r"%"
+    r"(?:(\d+)\$)?"          # optional positional index
+    r"([#0\- +]*)"           # flags
+    r"(\d+|\*)?"             # width (numeric or '*')
+    r"(?:\.(\d+|\*))?"       # precision
+    r"(?:hh|ll|h|l)?"        # length modifiers
+    r"([diouxXeEfFgGcrsa%])" # conversion
+)
+
+
+def format_args(literal):
+    """Return the ordered list of format arguments as ``(index, conv)``.
+
+    Positional ``%1$s`` uses index ``1``; sequential ``%s`` gets successive
+    indices 1,2,3.... A ``%%`` escape is not an argument. Sequential specs
+    continue after the highest index seen so mixing styles compares sanely.
+    """
+    args = []
+    next_seq = 0
+    i = 0
+    n = len(literal)
+    while i < n:
+        if literal[i] != "%":
+            i += 1
+            continue
+        m = FORMAT_SPEC_RE.match(literal, i)
+        if not m:
+            # Lone '%' not followed by a valid specifier: treat literally.
+            i += 1
+            continue
+        idx, _flags, _width, _prec, conv = m.groups()
+        if conv == "%":
+            # Escaped percent, not an argument.
+            i = m.end()
+            continue
+        if idx is not None:
+            arg_index = int(idx)
+            next_seq = max(next_seq, arg_index)
+        else:
+            next_seq += 1
+            arg_index = next_seq
+        args.append((arg_index, conv))
+        i = m.end()
+    return args
+
+
+def read_lines(path, rel):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as e:
+        raise CheckerIOError(f"unreadable file: {rel}: {e}") from e
+
+
+def parse_plurals_xml(xml_root, rel_xf, lines):
+    """Extract plurals items from an XML root, with line numbers.
+
+    Walks the tree in document order (matching ``iter("plurals")`` /
+    ``iter("item")``) and pairs each <item quantity=...> with the line of its
+    matching opening tag found by scanning raw lines.
+    """
+    plurals_q = {}
+    item_q = {}
+    for ln, text in enumerate(lines, 1):
+        for m in PLURALS_NAME_RE.finditer(text):
+            n = m.group(1) or m.group(2)
+            plurals_q.setdefault(n, []).append(ln)
+        for m in PLURALS_ITEM_RE.finditer(text):
+            q = m.group(1) or m.group(2)
+            item_q.setdefault(q, []).append(ln)
+
+    out = []
+    seen_p = {}
+    seen_i = {}
+    for plurals_el in xml_root.iter("plurals"):
+        pname = plurals_el.get("name")
+        if pname is None:
+            continue
+        taken_p = f"{rel_xf}\0{id(plurals_el)}\0name"
+        pi = seen_p.get(taken_p, 0)
+        seen_p[taken_p] = pi + 1
+        for item in plurals_el.findall("item"):
+            q = item.get("quantity")
+            if q is None:
+                continue
+            taken_i = f"{rel_xf}\0{pname}\0{q}"
+            ii = seen_i.get(taken_i, 0)
+            i_line = item_q[q][ii] if ii < len(item_q.get(q, [])) else 1
+            seen_i[taken_i] = ii + 1
+            out.append(
+                {
+                    "name": pname,
+                    "quantity": q,
+                    "path": rel_xf,
+                    "line": i_line,
+                    "value": "".join(item.itertext()),
+                }
+            )
+    return out
+
+
 # ------------------------------------------------------------------- parity
 
 def check_parity(root, res_dirs, strict, findings, stats):
     for res_dir in res_dirs:
         rel_res = rel_posix(root, res_dir)
         module = rel_posix(root, res_dir.parent.parent.parent)
-        qualifiers = {}  # name -> {"entries": [...], "uniq": set}
+        qualifiers = {}  # name -> {"entries": [...], "plurals": [...], "uniq": set}
         base_keys = set()
+        base_plurals = []
 
         value_dirs = sorted(
             (d for d in res_dir.iterdir() if d.is_dir() and d.name.startswith("values")),
@@ -352,6 +468,7 @@ def check_parity(root, res_dirs, strict, findings, stats):
 
         for vdir in value_dirs:
             entries = []
+            plurals_entries = []
             for xf in sorted(vdir.glob("*.xml")):
                 rel_xf = rel_posix(root, xf)
                 xml_root = parse_xml(xf, rel_xf)
@@ -377,6 +494,8 @@ def check_parity(root, res_dirs, strict, findings, stats):
                     entries.append(
                         {"key": name, "path": rel_xf, "line": line_no, "value": value}
                     )
+                # plurals items (plurals name + item quantity)
+                plurals_entries.extend(parse_plurals_xml(xml_root, rel_xf, lines))
             # duplicate / empty (per qualifier dir)
             first_seen = {}
             for e in entries:
@@ -396,10 +515,20 @@ def check_parity(root, res_dirs, strict, findings, stats):
                     )
             qualifiers[vdir.name] = {
                 "entries": entries,
+                "plurals": plurals_entries,
                 "uniq": {e["key"] for e in entries},
+                "first_string": {},
+                "first_plural": {},
             }
+            for e in entries:
+                qualifiers[vdir.name]["first_string"].setdefault(e["key"], e)
+            for e in plurals_entries:
+                qualifiers[vdir.name]["first_plural"].setdefault(
+                    (e["name"], e["quantity"]), e
+                )
             if vdir.name == "values":
                 base_keys = {e["key"] for e in entries}
+                base_plurals = plurals_entries
 
         locale_names = [n for n in qualifiers if n != "values"]
         severity_extra = "fail" if strict else "warn"
@@ -426,6 +555,78 @@ def check_parity(root, res_dirs, strict, findings, stats):
                     severity_extra,
                     f"extra string key '{key}' not in base values (locale {qual})",
                 )
+
+        # ---- plurals quantities parity (issue #9) ----
+        # Per plurals name: base quantities missing in a locale's plurals
+        # entry are FAILs (parity-plural-quantity); locale-only quantities
+        # follow the existing parity-extra severity scheme (WARN, FAIL --strict).
+        base_plurals_by_name = {}
+        for e in base_plurals:
+            base_plurals_by_name.setdefault(e["name"], {})[e["quantity"]] = e
+        for qual in sorted(locale_names):
+            qinfo = qualifiers[qual]
+            loc_plurals_by_name = {}
+            for e in qinfo["plurals"]:
+                loc_plurals_by_name.setdefault(e["name"], {})[e["quantity"]] = e
+            for pname in sorted(base_plurals_by_name):
+                bq = base_plurals_by_name[pname]
+                lq = loc_plurals_by_name.get(pname, {})
+                for qty in sorted(bq):
+                    if qty not in lq:
+                        e = bq[qty]
+                        add(
+                            findings, e["path"], e["line"], "parity-plural-quantity",
+                            "fail",
+                            f"plurals '{pname}' base quantity '{qty}' missing in "
+                            f"locale {qual}",
+                        )
+                for qty in sorted(lq):
+                    if qty not in bq:
+                        e = lq[qty]
+                        add(
+                            findings, e["path"], e["line"], "parity-extra",
+                            severity_extra,
+                            f"extra plurals quantity '{qty}' in '{pname}' "
+                            f"not in base values (locale {qual})",
+                        )
+
+        # ---- format-argument parity (issue #9) ----
+        # For every <string> and plurals <item> present in both base and
+        # locale, the argument multiset (index + conversion) must match.
+        # Positional reordering (%2$s %1$s) is OK (compared by index/type).
+        base_first_string = qualifiers["values"]["first_string"]
+        base_first_plural = qualifiers["values"]["first_plural"]
+
+        def _report_fmt(loc_value, base_value, label, e):
+            base_args = format_args(base_value)
+            loc_args = format_args(loc_value)
+            if sorted(base_args) != sorted(loc_args):
+                add(
+                    findings, e["path"], e["line"], "parity-format-args", "fail",
+                    f"format args for '{label}' differ from base: "
+                    f"base={base_args} locale={loc_args}",
+                )
+
+        for qual in sorted(locale_names):
+            qinfo = qualifiers[qual]
+            for key in sorted(base_first_string):
+                e_loc = qinfo["first_string"].get(key)
+                if e_loc is not None:
+                    _report_fmt(
+                        e_loc["value"],
+                        base_first_string[key]["value"],
+                        f"string '{key}'",
+                        e_loc,
+                    )
+            for pkey in sorted(base_first_plural):
+                e_loc = qinfo["first_plural"].get(pkey)
+                if e_loc is not None:
+                    _report_fmt(
+                        e_loc["value"],
+                        base_first_plural[pkey]["value"],
+                        f"plurals '{pkey[0]}'/{pkey[1]}",
+                        e_loc,
+                    )
 
         # stale locale dirs vs locales_config.xml (when present)
         lc = res_dir / "xml" / "locales_config.xml"
