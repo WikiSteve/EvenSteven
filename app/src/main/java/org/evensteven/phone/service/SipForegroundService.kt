@@ -302,6 +302,7 @@ class SipForegroundService : Service() {
             val isKeyguardLocked =
                 (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
             Log.w(TAG, "showIncomingCallNotification: canUseFullScreenIntent=$canFsi isKeyguardLocked=$isKeyguardLocked")
+            val presentation = incomingPresentation(canFsi, isKeyguardLocked)
 
             val fullScreenIntent = PendingIntent.getActivity(
                 context,
@@ -355,7 +356,7 @@ class SipForegroundService : Service() {
                     .setStyle(Notification.CallStyle.forIncomingCall(caller, declineIntent, answerIntent))
                     .setContentIntent(fullScreenIntent)
                     .setPublicVersion(publicVersion)
-                    .apply { if (canFsi) setFullScreenIntent(fullScreenIntent, true) }
+                    .apply { if (presentation == IncomingPresentation.FULL_SCREEN) setFullScreenIntent(fullScreenIntent, true) }
                     .setCategory(Notification.CATEGORY_CALL)
                     .setOngoing(true)
                     .build()
@@ -377,7 +378,7 @@ class SipForegroundService : Service() {
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setContentIntent(fullScreenIntent)
                 .setPublicVersion(publicFallbackVersion)
-                .apply { if (canFsi) setFullScreenIntent(fullScreenIntent, true) }
+                .apply { if (presentation == IncomingPresentation.FULL_SCREEN) setFullScreenIntent(fullScreenIntent, true) }
                 .addAction(0, context.getString(R.string.notif_answer), answerIntent)
                 .addAction(0, context.getString(R.string.notif_decline), declineIntent)
                 .setOngoing(true)

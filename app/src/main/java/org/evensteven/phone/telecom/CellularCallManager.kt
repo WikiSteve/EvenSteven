@@ -49,7 +49,9 @@ import org.evensteven.phone.model.CallerNameSource
 import org.evensteven.phone.model.presentationAllowsIdentity
 import org.evensteven.phone.model.resolveCallerName
 import org.evensteven.phone.service.CallActionReceiver
+import org.evensteven.phone.service.IncomingPresentation
 import org.evensteven.phone.service.canUseFullScreenIntentCompat
+import org.evensteven.phone.service.incomingPresentation
 import org.evensteven.phone.service.CustomRingbackManager
 import org.evensteven.phone.service.NothingGlyphManager
 import org.evensteven.phone.ui.incall.InCallActivity
@@ -755,6 +757,9 @@ class CellularCallManager(
     private fun postCellularNotification(info: UnifiedCallInfo) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val canFsi = canUseFullScreenIntentCompat(context)
+        val isKeyguardLocked =
+            (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+        val presentation = incomingPresentation(canFsi, isKeyguardLocked)
 
         val openIntent = PendingIntent.getActivity(
             context,
@@ -811,7 +816,7 @@ class CellularCallManager(
                 builder.setStyle(
                     Notification.CallStyle.forIncomingCall(caller, declineOrHangupIntent, answerIntent)
                 )
-                if (canFsi) builder.setFullScreenIntent(openIntent, true)
+                if (presentation == IncomingPresentation.FULL_SCREEN) builder.setFullScreenIntent(openIntent, true)
             } else {
                 builder.setStyle(Notification.CallStyle.forOngoingCall(caller, declineOrHangupIntent))
                 if (info.connectedAtMs > 0L) {
@@ -841,7 +846,7 @@ class CellularCallManager(
             .setOngoing(true)
         if (isIncoming) {
             fallbackBuilder.setPriority(NotificationCompat.PRIORITY_MAX)
-            if (canFsi) fallbackBuilder.setFullScreenIntent(openIntent, true)
+            if (presentation == IncomingPresentation.FULL_SCREEN) fallbackBuilder.setFullScreenIntent(openIntent, true)
             fallbackBuilder.addAction(0, context.getString(R.string.notif_answer), answerIntent)
             fallbackBuilder.addAction(0, context.getString(R.string.notif_decline), declineOrHangupIntent)
         } else {
