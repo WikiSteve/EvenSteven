@@ -1281,6 +1281,9 @@ class BaresipSipEngineTest {
     @Test
     fun reconcileEndUnknownDialogStateKeepsCallWithoutEnd() {
         val key = startCall()
+        // #44 fake: a minted incarnation is Alive by default; stage Unknown
+        // explicitly like the sibling Alive/Ended reconcile tests.
+        port.dialogStates[key] = BaresipNativePort.DialogState.Unknown
         assertFalse(engine.reconcileEnd(key))
         assertTrue(engine.hasCall(key))
         assertTrue(listener.ended.isEmpty())

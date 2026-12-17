@@ -35,8 +35,18 @@ class FakeBaresipPort(
     /** Every epoch-carrying teardown request in order, matched or not. */
     val hangupRequests = mutableListOf<Pair<String, Long>>()
     val declineRequests = mutableListOf<Triple<String, Long, Boolean>>()
+    /**
+     * Per-call override of [dialogState], applied only to the current
+     * incarnation of [callId]: a stale epoch is never answered from it.
+     */
     val dialogStates = mutableMapOf<String, BaresipNativePort.DialogState>()
     val dialogStateQueries = mutableListOf<Pair<String, Long>>()
+    /** Queries whose epoch was not the current incarnation of the call id. */
+    val staleDialogStateQueries = mutableListOf<Pair<String, Long>>()
+    /** Queries that positively identified the current incarnation. */
+    val matchedDialogStateQueries = mutableListOf<Pair<String, Long>>()
+    /** Alive/Ended per minted incarnation; only [callEpochs]' current epoch is addressable. */
+    private val incarnationStates = mutableMapOf<Pair<String, Long>, BaresipNativePort.DialogState>()
     val held = mutableListOf<Pair<String, Boolean>>()
     val muted = mutableListOf<Boolean>()
     var dtmfResult: () -> BaresipNativePort.Result = { BaresipNativePort.Result.Ok() }
@@ -186,13 +196,26 @@ class FakeBaresipPort(
             reentered = true
             emitCallEnded(callId, epoch, "normal")
         }
+        // An acknowledged hangup ends exactly this incarnation; a refused one
+        // leaves it as it was (the engine restores the entry).
+        if (hangupResult is BaresipNativePort.Result.Ok) markCallEnded(callId, epoch)
         return hangupResult
     }
 
     override fun dialogState(callId: String, epoch: Long): BaresipNativePort.DialogState {
         portCallThreads += Thread.currentThread()
         dialogStateQueries += callId to epoch
-        return dialogStates[callId] ?: BaresipNativePort.DialogState.Unknown
+        // Epoch-aware like the real port: only the current incarnation of the
+        // call id can be positively identified. A recycled id with an old
+        // epoch is Unknown, never the replacement dialog's state.
+        if (callEpochs[callId] != epoch) {
+            staleDialogStateQueries += callId to epoch
+            return BaresipNativePort.DialogState.Unknown
+        }
+        matchedDialogStateQueries += callId to epoch
+        return dialogStates[callId]
+            ?: incarnationStates[callId to epoch]
+            ?: BaresipNativePort.DialogState.Unknown
     }
 
     var holdResult: BaresipNativePort.Result = BaresipNativePort.Result.Ok()
@@ -300,14 +323,26 @@ class FakeBaresipPort(
     // ---- #45 F3 epoch / queue harness ----
 
     /** Mint (and record) the next dialog epoch for [callId]. Never resets. */
-    fun mintCallEpoch(callId: String): Long =
-        BaresipNativePort.mintCallEpoch().also { callEpochs[callId] = it }
+    fun mintCallEpoch(callId: String): Long {
+        // A fresh incarnation: any per-id dialogState override described the
+        // previous one and must not leak into the replacement.
+        dialogStates.remove(callId)
+        return BaresipNativePort.mintCallEpoch().also {
+            callEpochs[callId] = it
+            incarnationStates[callId to it] = BaresipNativePort.DialogState.Alive
+        }
+    }
 
     /** Current epoch for [callId], minting one on first use. */
     fun epochOf(callId: String): Long = callEpochs[callId] ?: mintCallEpoch(callId)
 
     /** Simulate libbaresip recycling [callId] for a new incarnation. */
     fun recycleCallId(callId: String): Long = mintCallEpoch(callId)
+
+    /** Record the exact [epoch] incarnation of [callId] as ended; never resurrects one. */
+    fun markCallEnded(callId: String, epoch: Long) {
+        incarnationStates[callId to epoch] = BaresipNativePort.DialogState.Ended
+    }
 
     fun queue(event: BaresipNativePort.Event) {
         queuedEvents += event
@@ -327,7 +362,14 @@ class FakeBaresipPort(
         number: String = "101",
         name: String = "Bob",
         hasVideoOffer: Boolean = false,
-    ) = emit(BaresipNativePort.Event.IncomingCall(callId, epoch, accountId, number, name, hasVideoOffer))
+    ) {
+        // An incoming callback is a dialog incarnation too: record it as
+        // alive when it is the current one (a stale epoch stays unaddressable).
+        if (callEpochs[callId] == epoch && !incarnationStates.containsKey(callId to epoch)) {
+            incarnationStates[callId to epoch] = BaresipNativePort.DialogState.Alive
+        }
+        emit(BaresipNativePort.Event.IncomingCall(callId, epoch, accountId, number, name, hasVideoOffer))
+    }
 
     fun emitCallRinging(callId: String, epoch: Long, earlyMedia: Boolean = false) =
         emit(BaresipNativePort.Event.CallRinging(callId, epoch, earlyMedia))
@@ -335,8 +377,12 @@ class FakeBaresipPort(
     fun emitCallConnected(callId: String, epoch: Long, codecName: String = "opus") =
         emit(BaresipNativePort.Event.CallConnected(callId, epoch, codecName))
 
-    fun emitCallEnded(callId: String, epoch: Long, reason: String = "normal") =
+    fun emitCallEnded(callId: String, epoch: Long, reason: String = "normal") {
+        // Terminal: only the exact incarnation ends, a stale epoch never
+        // touches the replacement.
+        markCallEnded(callId, epoch)
         emit(BaresipNativePort.Event.CallEnded(callId, epoch, reason))
+    }
 
     fun emitRemoteHold(callId: String, epoch: Long, onHold: Boolean) =
         emit(BaresipNativePort.Event.RemoteHold(callId, epoch, onHold))

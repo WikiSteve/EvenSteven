@@ -211,6 +211,108 @@ class EpochRecycleTest {
         assertEquals(listOf("$key:Call ended"), listener.ended)
     }
 
+    // ---- #44 test-double: dialogState is epoch-scoped ----
+
+    // A recycled native id is a new incarnation: a query naming the dead one
+    // must be Unknown, never answered from the replacement's state, and the
+    // mismatch is recorded for assertions.
+    @Test
+    fun staleDialogStateQueryAfterRecycleIsUnknownAndCounted() {
+        val firstEpoch = port.mintCallEpoch("call-fs")
+        assertEquals(BaresipNativePort.DialogState.Alive, port.dialogState("call-fs", firstEpoch))
+
+        val secondEpoch = port.recycleCallId("call-fs")
+        assertTrue(secondEpoch > firstEpoch)
+        // Describes the replacement incarnation only.
+        port.dialogStates["call-fs"] = BaresipNativePort.DialogState.Ended
+
+        assertEquals(BaresipNativePort.DialogState.Unknown, port.dialogState("call-fs", firstEpoch))
+        assertEquals(BaresipNativePort.DialogState.Ended, port.dialogState("call-fs", secondEpoch))
+
+        assertEquals(listOf("call-fs" to firstEpoch), port.staleDialogStateQueries)
+        // Both the initial first-epoch query and the replacement query matched
+        // the then-current incarnation.
+        assertEquals(
+            listOf("call-fs" to firstEpoch, "call-fs" to secondEpoch),
+            port.matchedDialogStateQueries,
+        )
+    }
+
+    // An ended incarnation stays Ended for its own epoch, and recycling the
+    // id never resurrects it.
+    @Test
+    fun endedIncarnationIsTerminalForItsEpochOnly() {
+        val epoch = port.mintCallEpoch("call-fe")
+        port.emitCallEnded("call-fe", epoch)
+        assertEquals(BaresipNativePort.DialogState.Ended, port.dialogState("call-fe", epoch))
+
+        val recycled = port.recycleCallId("call-fe")
+        assertEquals(BaresipNativePort.DialogState.Unknown, port.dialogState("call-fe", epoch))
+        assertEquals(BaresipNativePort.DialogState.Alive, port.dialogState("call-fe", recycled))
+        assertEquals(listOf("call-fe" to epoch), port.staleDialogStateQueries)
+    }
+
+    // An acknowledged hangup is an Alive -> Ended transition of the exact
+    // incarnation the request named.
+    @Test
+    fun acknowledgedHangupEndsTheIncarnation() {
+        val key = startCall("call-fh")
+        val epoch = port.callEpochs.getValue("call-fh")
+
+        assertTrue(engine.hangup(key))
+
+        assertEquals(listOf("call-fh"), port.hungUp)
+        assertEquals(BaresipNativePort.DialogState.Ended, port.dialogState("call-fh", epoch))
+        assertTrue(port.staleDialogStateQueries.isEmpty())
+    }
+
+    // Correct-epoch Ended query ends the call exactly once.
+    @Test
+    fun reconcileEndWithCorrectEpochEndsExactlyOnce() {
+        val key = startCall("call-ok")
+        val epoch = port.callEpochs.getValue("call-ok")
+        port.dialogStates["call-ok"] = BaresipNativePort.DialogState.Ended
+
+        assertFalse(engine.reconcileEnd(key))
+
+        assertEquals(listOf("call-ok" to epoch), port.dialogStateQueries)
+        assertEquals(listOf("call-ok" to epoch), port.matchedDialogStateQueries)
+        assertTrue(port.staleDialogStateQueries.isEmpty())
+        assertFalse(engine.hasCall(key))
+        assertEquals(listOf("$key:Call ended"), listener.ended)
+
+        // A duplicate terminal for the same epoch adds no second end.
+        port.emitCallEnded("call-ok", epoch, "duplicate")
+        assertEquals(1, listener.ended.size)
+        assertFalse(engine.hasCall(key))
+    }
+
+    // A stale-epoch query must be Unknown, so reconcileEnd keeps the tracked
+    // call instead of ending it from the replacement dialog's state.
+    @Test
+    fun reconcileEndWithStaleEpochKeepsCallAfterRecycle() {
+        val key = startCall("call-rst")
+        val firstEpoch = port.callEpochs.getValue("call-rst")
+        // A refused hangup restores the entry while the native id recycles.
+        port.hangupResult = BaresipNativePort.Result.Error(1, "failed")
+        port.hangupHook = { port.recycleCallId("call-rst") }
+
+        assertFalse(engine.hangup(key))
+        val secondEpoch = port.callEpochs.getValue("call-rst")
+        assertTrue(secondEpoch > firstEpoch)
+        assertTrue(engine.hasCall(key))
+        // The replacement dialog is gone; it is not the tracked incarnation.
+        port.dialogStates["call-rst"] = BaresipNativePort.DialogState.Ended
+
+        engine.reconcileEnd(key)
+
+        assertEquals(listOf("call-rst" to firstEpoch), port.dialogStateQueries)
+        assertEquals(listOf("call-rst" to firstEpoch), port.staleDialogStateQueries)
+        assertTrue(port.matchedDialogStateQueries.isEmpty())
+        assertTrue(engine.hasCall(key))
+        assertTrue(listener.ended.isEmpty())
+    }
+
     // Regression (#164 review): hangup must remove the entry+binding BEFORE
     // the port call, like the mandatory-encryption terminate path. A
     // synchronous Ended (and any other synchronous call-scoped event) during
