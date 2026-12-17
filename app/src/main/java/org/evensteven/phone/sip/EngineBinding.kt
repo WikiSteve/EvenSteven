@@ -1,6 +1,7 @@
 package org.evensteven.phone.sip
 
 import org.evensteven.phone.model.AccountStatus
+import org.evensteven.phone.model.AudioRoute
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.VoipMessageStatus
 
@@ -94,6 +95,15 @@ class EngineBinding(
 
     override fun onAudioDevicesChanged() {
         if (isCurrent()) delegate.onAudioDevicesChanged()
+    }
+
+    override fun onAudioRouteReported(
+        callKey: String,
+        requested: AudioRoute,
+        playback: AudioRoute?,
+        capture: AudioRoute?,
+    ) {
+        if (isCurrent()) delegate.onAudioRouteReported(callKey, requested, playback, capture)
     }
 
     override fun onSipLog(line: String) {

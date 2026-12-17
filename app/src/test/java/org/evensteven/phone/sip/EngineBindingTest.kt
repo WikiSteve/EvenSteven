@@ -1,6 +1,7 @@
 package org.evensteven.phone.sip
 
 import org.evensteven.phone.model.AccountStatus
+import org.evensteven.phone.model.AudioRoute
 import org.evensteven.phone.model.RegistrationState
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.VoipMessageStatus
@@ -8,7 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Pins issue #46 fix C: EngineBinding forwards all 13 listener
+ * Pins issue #46 fix C: EngineBinding forwards all 14 listener
  * callbacks only while its engine instance is current, and drops
  * every callback silently after invalidation.
  */
@@ -76,6 +77,15 @@ class EngineBindingTest {
             calls += "onAudioDevicesChanged"
         }
 
+        override fun onAudioRouteReported(
+            callKey: String,
+            requested: AudioRoute,
+            playback: AudioRoute?,
+            capture: AudioRoute?,
+        ) {
+            calls += "onAudioRouteReported:$callKey:$requested:$playback:$capture"
+        }
+
         override fun onSipLog(line: String) {
             calls += "onSipLog:$line"
         }
@@ -110,6 +120,7 @@ class EngineBindingTest {
         binding.onCallEncryptionChanged("key-1", SipMediaEncryption.SRTP, verified = true, sasToken = "sas")
         binding.onCallVideoStateChanged("key-1", localVideoEnabled = true, remoteVideoEnabled = false, incomingVideoOffer = true, canSwitchCamera = true)
         binding.onAudioDevicesChanged()
+        binding.onAudioRouteReported("key-1", AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, null)
         binding.onSipLog("a log line")
         binding.onSipMessageReceived("acc-1", "sip:bob@example.com", "Bob", "hello", "msg-1")
         binding.onSipMessageStateChanged("msg-1", VoipMessageStatus.DELIVERED, "")
@@ -126,13 +137,14 @@ class EngineBindingTest {
         "onCallEncryptionChanged:key-1:SRTP:true:sas",
         "onCallVideoStateChanged:key-1:true:false:true:true",
         "onAudioDevicesChanged",
+        "onAudioRouteReported:key-1:BLUETOOTH:BLUETOOTH:null",
         "onSipLog:a log line",
         "onSipMessageReceived:acc-1:sip:bob@example.com:Bob:hello:msg-1",
         "onSipMessageStateChanged:msg-1:DELIVERED:",
     )
 
     @Test
-    fun forwardsAllThirteenCallbacksWhenCurrent() {
+    fun forwardsAllFourteenCallbacksWhenCurrent() {
         val delegate = RecordingListener()
         val binding = EngineBinding(delegate) { true }
         fireAll(binding)

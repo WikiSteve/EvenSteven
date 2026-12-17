@@ -113,6 +113,11 @@ class BaresipSipEngine(
     ) {
         var awaitingAnswer = incoming
         var terminating = false
+        // Bumped by every beginTeardown for this entry. A refused teardown
+        // restores this same object (terminating back to false, identity
+        // unchanged), so identity/terminating alone cannot distinguish a
+        // call that entered teardown during a port lookup (#178 defect 3).
+        var teardownGeneration = 0L
         // A mandatory call only connects once its pinned mode was negotiated.
         var encryptionConfirmed = false
         var pendingConnected = false
@@ -246,6 +251,7 @@ class BaresipSipEngine(
      */
     private fun beginTeardown(entry: CallEntry): Pair<String, Long> {
         val pair = entry.nativeId to entry.epoch
+        entry.teardownGeneration++
         entry.terminating = true
         calls.remove(entry.key)
         removeBinding(entry)
@@ -1094,6 +1100,7 @@ class BaresipSipEngine(
             return
         }
         val target = key?.let { calls[it] ?: return }
+        val teardownGenerationAtStart = target?.teardownGeneration
         if (!port.capabilities().audioRoute) {
             listener.onSipLog("evensteven: audio route unsupported by this baresip build: AUDIO_ROUTE")
             return
@@ -1114,7 +1121,14 @@ class BaresipSipEngine(
             // request. No capture route is exposed by this port at all.
             // Native route discovery can end a call and reuse its key before returning.
             if (key != null) {
-                if (calls[key] !== target) return
+                // #178 defect 3: recheck immediately before publishing. The
+                // generation term also refuses a teardown that began and was
+                // refused/restored during the lookup above, which identity
+                // and terminating (reset on restore) cannot distinguish.
+                if (closed || target == null || target.terminating ||
+                    teardownOwns(target.nativeId) || calls[key] !== target ||
+                    target.teardownGeneration != teardownGenerationAtStart
+                ) return
                 val classes = SipAudioDevicePolicy.unavailableRouteClasses(route)
                 listener.onAudioRouteReported(key, classes.requested, classes.playback, classes.capture)
             }

@@ -542,6 +542,30 @@ class BaresipSipEngineTest {
         assertTrue(port.routesSet.isEmpty())
     }
 
+    // #178 defect 3: a teardown that begins during the unavailable-route
+    // lookup and is refused/restored rebinds the same entry object, so
+    // identity alone passes; the teardown generation must still refuse
+    // the publish for the incarnation that entered teardown.
+    @Test
+    fun teardownAndRestoreDuringUnavailableRouteLookupCannotPublish() {
+        port.routes = setOf(AudioRoute.EARPIECE)
+        val first = startCall()
+        listener.audioRouteReports.clear()
+        port.hangupResult = BaresipNativePort.Result.Error(1, "failed")
+        port.availableRoutesHook = {
+            port.availableRoutesHook = null
+            // Refused hangup: beginTeardown + finishTeardown restore the
+            // same entry (terminating reset) before setAudioRoute resumes.
+            assertFalse(engine.hangup(first))
+        }
+
+        engine.setAudioRoute(first, AudioRoute.SPEAKER)
+
+        assertTrue(engine.hasCall(first))
+        assertTrue("unavailable report must not be published after teardown began", listener.audioRouteReports.isEmpty())
+        assertTrue(port.routesSet.isEmpty())
+    }
+
     @Test
     fun availableRouteIsApplied() {
         val key = startCall()

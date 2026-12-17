@@ -1048,7 +1048,10 @@ class SipCallTransitionsTest {
 
     @Test
     fun audioRouteReported_confirmsBluetoothPlaybackAndCapture() {
-        val requested = sipCall().copy(requestedAudioRoute = AudioRoute.BLUETOOTH)
+        val requested = sipCall().copy(
+            requestedAudioRoute = AudioRoute.BLUETOOTH,
+            availableRoutes = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH)
+        )
 
         val updated = SipCallTransitions.audioRouteReported(
             requested, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH
@@ -1092,7 +1095,9 @@ class SipCallTransitionsTest {
 
     @Test
     fun audioRouteSequence_requestConfirmFallbackReconfirm() {
-        var call: UnifiedCallInfo? = sipCall()
+        var call: UnifiedCallInfo? = sipCall().copy(
+            availableRoutes = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH)
+        )
         call = SipCallTransitions.audioRouteRequested(call, AudioRoute.BLUETOOTH)
         call = SipCallTransitions.audioRouteReported(
             call, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.EARPIECE
@@ -1129,6 +1134,90 @@ class SipCallTransitionsTest {
                 null, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH
             )
         )
+    }
+
+    // #178 defect 1: a late report for a superseded request must not rewind
+    // the newer request, and a side confirmed on a route that is no longer
+    // available must not be resurrected as confirmed.
+    @Test
+    fun audioRouteReported_staleRequestedIsDropped() {
+        val requested = sipCall().copy(
+            requestedAudioRoute = AudioRoute.SPEAKER,
+            availableRoutes = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH)
+        )
+
+        assertNull(
+            SipCallTransitions.audioRouteReported(
+                requested, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH
+            )
+        )
+    }
+
+    @Test
+    fun audioRouteReported_unavailableSidesAreFilteredToNull() {
+        val requested = sipCall().copy(requestedAudioRoute = AudioRoute.BLUETOOTH)
+
+        val updated = SipCallTransitions.audioRouteReported(
+            requested, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.SPEAKER
+        )
+
+        assertEquals(AudioRoute.BLUETOOTH, updated?.requestedAudioRoute)
+        assertNull(updated?.confirmedAudioRoute)
+        assertEquals(AudioRoute.SPEAKER, updated?.confirmedCaptureAudioRoute)
+    }
+
+    @Test
+    fun audioRouteReported_matchingCurrentIsApplied() {
+        val requested = sipCall().copy(requestedAudioRoute = AudioRoute.SPEAKER)
+
+        val updated = SipCallTransitions.audioRouteReported(
+            requested, callId, AudioRoute.SPEAKER, AudioRoute.SPEAKER, AudioRoute.SPEAKER
+        )
+
+        assertEquals(AudioRoute.SPEAKER, updated?.requestedAudioRoute)
+        assertEquals(AudioRoute.SPEAKER, updated?.confirmedAudioRoute)
+        assertEquals(AudioRoute.SPEAKER, updated?.confirmedCaptureAudioRoute)
+    }
+
+    @Test
+    fun audioRouteReported_lateBluetoothAfterDisconnectIsNotConfirmed() {
+        var call: UnifiedCallInfo? = sipCall().copy(
+            requestedAudioRoute = AudioRoute.BLUETOOTH,
+            confirmedAudioRoute = AudioRoute.BLUETOOTH,
+            confirmedCaptureAudioRoute = AudioRoute.BLUETOOTH,
+            availableRoutes = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH)
+        )
+        // BT disconnect: the route set no longer contains BLUETOOTH.
+        call = SipCallTransitions.audioDevicesUpdated(
+            call, AudioRoute.SPEAKER, setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER)
+        )
+        assertNull(call?.confirmedAudioRoute)
+
+        call = SipCallTransitions.audioRouteReported(
+            call, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH
+        )
+
+        assertEquals(AudioRoute.BLUETOOTH, call?.requestedAudioRoute)
+        assertNull(call?.confirmedAudioRoute)
+        assertNull(call?.confirmedCaptureAudioRoute)
+    }
+
+    // #178 defect 2 (transition-level sequence): when the request is recorded
+    // before the engine call, a synchronous confirmation for that same
+    // request survives instead of being nulled by a later request apply.
+    @Test
+    fun audioRouteSequence_requestRecordedBeforeSynchronousReportKeepsConfirmation() {
+        var call: UnifiedCallInfo? = sipCall().copy(
+            availableRoutes = setOf(AudioRoute.EARPIECE, AudioRoute.SPEAKER, AudioRoute.BLUETOOTH)
+        )
+        call = SipCallTransitions.audioRouteRequested(call, AudioRoute.BLUETOOTH)
+        call = SipCallTransitions.audioRouteReported(
+            call, callId, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH, AudioRoute.BLUETOOTH
+        )
+
+        assertEquals(AudioRoute.BLUETOOTH, call?.requestedAudioRoute)
+        assertEquals(AudioRoute.BLUETOOTH, call?.confirmedAudioRoute)
+        assertEquals(AudioRoute.BLUETOOTH, call?.confirmedCaptureAudioRoute)
     }
 
     // =========================================================================

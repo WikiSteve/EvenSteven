@@ -1558,11 +1558,15 @@ class UnifiedCallCoordinator(
     private fun selectSipAudioRoute(route: AudioRoute) {
         val info = _sipActiveCall.value ?: return
         sipConnections[info.callId]?.switchAudioRoute(route)
-        engine?.setAudioRoute(info.callId, route)
+        // #178 defect 2: record the request BEFORE the engine call, re-reading
+        // fresh state, so a synchronous engine confirmation published during
+        // setAudioRoute is not nulled afterwards by audioRouteRequested for
+        // the same request.
         val fresh = _sipActiveCall.value
         if (fresh?.callId == info.callId) {
             SipCallTransitions.audioRouteRequested(fresh, route)?.let { _sipActiveCall.value = it }
         }
+        engine?.setAudioRoute(info.callId, route)
     }
 
     /**

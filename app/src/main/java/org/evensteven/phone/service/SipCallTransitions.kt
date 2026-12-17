@@ -326,10 +326,19 @@ object SipCallTransitions {
         capture: AudioRoute?
     ): UnifiedCallInfo? {
         if (current == null || callKey == null || current.callId != callKey) return null
+        // #178 defect 1: a report for a superseded request is stale and must
+        // not rewind requestedAudioRoute (e.g. a late BT report after the
+        // user switched to SPEAKER). A null recorded request has nothing to
+        // be stale against, so it accepts the report as before.
+        if (current.requestedAudioRoute != null && requested != current.requestedAudioRoute) return null
+        // A side confirmed on a route no longer available (e.g. BT after a
+        // disconnect removed it from availableRoutes) is not confirmed.
+        val confirmedPlayback = playback?.takeIf { it in current.availableRoutes }
+        val confirmedCapture = capture?.takeIf { it in current.availableRoutes }
         return current.copy(
             requestedAudioRoute = requested,
-            confirmedAudioRoute = playback,
-            confirmedCaptureAudioRoute = capture
+            confirmedAudioRoute = confirmedPlayback,
+            confirmedCaptureAudioRoute = confirmedCapture
         )
     }
 
