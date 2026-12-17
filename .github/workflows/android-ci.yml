@@ -46,6 +46,12 @@ jobs:
       - name: Check accessibility rules
         run: python3 scripts/check_a11y.py --root .
 
+      - name: Check routing boundary
+        run: python3 scripts/check_routing_boundary.py --root .
+
+      - name: Check foreground service types
+        run: python3 scripts/check_foreground_service_types.py --root .
+
       - name: Check release tag against the Android version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
