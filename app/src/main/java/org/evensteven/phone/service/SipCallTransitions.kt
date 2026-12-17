@@ -5,6 +5,7 @@ import org.evensteven.phone.model.CallDirection
 import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.CallPhase
 import org.evensteven.phone.model.CallTransportType
+import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.RecordState
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.UnifiedCallInfo
@@ -50,7 +51,12 @@ object SipCallTransitions {
     ): UnifiedCallInfo? {
         if (current == null || current.callId != callKey) return null
         return current.copy(
-            phase = if (current.isOnHold) CallPhase.ON_HOLD else CallPhase.ACTIVE,
+            // Pending keeps the confirmed phase; a connect event is not hold confirmation.
+            phase = when {
+                current.holdPending -> current.phase
+                current.localHold == LocalHoldState.HELD || current.remoteHold -> CallPhase.ON_HOLD
+                else -> CallPhase.ACTIVE
+            },
             connectedAtMs = current.connectedAtMs.takeIf { it > 0L } ?: nowMs,
             detailBadge = codecName,
             audioRoute = audioRoute,
@@ -58,14 +64,30 @@ object SipCallTransitions {
         )
     }
 
+    /**
+     * Remote hold only writes the remote source ([UnifiedCallInfo.remoteHold]) and
+     * derives the phase from both sources. It never confirms or clears a local hold
+     * request: a remote unhold must not resume a locally held call.
+     */
     fun remoteHold(current: UnifiedCallInfo?, callKey: String?, onHold: Boolean): UnifiedCallInfo? {
         if (current == null) return null
         if (current.callId != callKey) return current
         return when (current.phase) {
-            CallPhase.ACTIVE, CallPhase.ON_HOLD -> hold(current, callKey, onHold)
+            CallPhase.ACTIVE, CallPhase.ON_HOLD -> current.copy(
+                remoteHold = onHold,
+                // A pending local request keeps its confirmed phase until it resolves.
+                phase = when {
+                    current.holdPending -> current.phase
+                    // UNCERTAIN may hide an accepted pause: never show it ACTIVE.
+                    current.localHold == LocalHoldState.HELD ||
+                        current.localHold == LocalHoldState.UNCERTAIN ||
+                        onHold -> CallPhase.ON_HOLD
+                    else -> CallPhase.ACTIVE
+                }
+            )
             // Remember early remote state until connected() confirms the call.
             CallPhase.INCOMING, CallPhase.DIALING, CallPhase.RINGING, CallPhase.CONNECTING ->
-                current.copy(isOnHold = onHold)
+                current.copy(remoteHold = onHold)
             CallPhase.IDLE, CallPhase.DISCONNECTING, CallPhase.ENDED -> current
         }
     }
@@ -101,13 +123,69 @@ object SipCallTransitions {
         return info.copy(isMuted = !info.isMuted)
     }
 
+    /**
+     * Authorizes a local hold/resume and writes the pending display state.
+     * A non-null result authorizes the engine request; nothing is published as
+     * held/resumed until [confirmedLocalHold] runs on a matching confirmation.
+     */
     fun hold(current: UnifiedCallInfo?, callId: String?, hold: Boolean): UnifiedCallInfo? {
         if (current == null || current.callId != callId) return null
-        // A non-null result authorizes both engine and Telecom actions.
         if (current.phase != CallPhase.ACTIVE && current.phase != CallPhase.ON_HOLD) return null
+        // isOnHold stays at the confirmed baseline for both directions: see UnifiedCallInfo.
+        return when {
+            hold && current.canHold -> current.copy(localHold = LocalHoldState.PENDING_HOLD)
+            !hold && current.canResume -> current.copy(localHold = LocalHoldState.PENDING_RESUME)
+            else -> null
+        }
+    }
+
+    /** Publishes a confirmed local hold/resume. Remote hold is preserved. */
+    fun confirmedLocalHold(
+        current: UnifiedCallInfo?,
+        callId: String?,
+        hold: Boolean
+    ): UnifiedCallInfo? {
+        if (current == null || current.callId != callId) return null
         return current.copy(
-            isOnHold = hold,
-            phase = if (hold) CallPhase.ON_HOLD else CallPhase.ACTIVE
+            localHold = if (hold) LocalHoldState.HELD else LocalHoldState.IDLE,
+            phase = if (hold || current.remoteHold) CallPhase.ON_HOLD else CallPhase.ACTIVE
+        )
+    }
+
+    /**
+     * Restores the last-confirmed local snapshot after an unconfirmed request.
+     * Remote hold keeps its current value: expiry rolls back local only.
+     */
+    fun restoreHoldBaseline(current: UnifiedCallInfo?, baseline: HoldBaseline): UnifiedCallInfo? {
+        if (current == null) return null
+        val local = if (baseline.localHold) LocalHoldState.HELD else LocalHoldState.IDLE
+        return current.copy(
+            localHold = local,
+            phase = if (local == LocalHoldState.HELD || current.remoteHold) {
+                CallPhase.ON_HOLD
+            } else {
+                CallPhase.ACTIVE
+            }
+        )
+    }
+
+    /**
+     * An engine accepted a local hold/resume but never confirmed it before the
+     * pending request expired. The engine may already be in the accepted
+     * direction, so the pre-request baseline is no longer safe to claim: an
+     * accepted pause stays displayed as held and an accepted resume keeps the
+     * last confirmed display. Remote hold is preserved untouched. A later
+     * matching signal resolves it through [confirmedLocalHold].
+     */
+    fun holdUncertain(
+        current: UnifiedCallInfo?,
+        callId: String?,
+        lastIssued: Boolean
+    ): UnifiedCallInfo? {
+        if (current == null || current.callId != callId) return null
+        return current.copy(
+            localHold = LocalHoldState.UNCERTAIN,
+            phase = if (lastIssued) CallPhase.ON_HOLD else current.phase
         )
     }
 
@@ -315,3 +393,173 @@ typealias EndedLog = SipCallTransitions.EndedLog
 typealias VideoStateResult = SipCallTransitions.VideoStateResult
 typealias ToggleVideoResult = SipCallTransitions.ToggleVideoResult
 typealias VideoUpgradeResult = SipCallTransitions.VideoUpgradeResult
+
+/** Last-confirmed snapshot captured when a pending local hold request is minted. */
+data class HoldBaseline(val localHold: Boolean, val remoteHold: Boolean, val phase: CallPhase)
+
+/**
+ * One coordinator-owned local hold/resume request. Engines stay token-free;
+ * the coordinator correlates their callId-only callbacks by [token] and [attempt].
+ */
+data class PendingHold(
+    val callId: String,
+    val token: Long,
+    var targetHold: Boolean,
+    var attempt: Long,
+    var lastIssued: Boolean?,
+    var inFlight: Boolean,
+    val baseline: HoldBaseline,
+    val startedAtMs: Long
+)
+
+/** One engine operation issued for a [PendingHold]. */
+data class HoldIssue(val callId: String, val token: Long, val attempt: Long, val hold: Boolean)
+
+/** Result of a synchronous engine hold/resume call. */
+sealed interface HoldOutcome {
+    data object Accepted : HoldOutcome
+    data class FollowUp(val issue: HoldIssue) : HoldOutcome
+    data class Expired(val expiry: HoldExpiry) : HoldOutcome
+    data object Dropped : HoldOutcome
+}
+
+/**
+ * A pending request resolved without a confirmation. A null [lastIssued]
+ * restores [baseline]; otherwise the last issued direction is kept as
+ * UNCERTAIN for a possible late confirmation.
+ */
+data class HoldExpiry(
+    val callId: String,
+    val token: Long,
+    val baseline: HoldBaseline,
+    val lastIssued: Boolean?
+)
+
+/** A local-hold state signal matched against the live token or an expired tombstone. */
+sealed interface HoldSignalResult {
+    data class Confirmed(val callId: String, val hold: Boolean, val late: Boolean) : HoldSignalResult
+    data object Dropped : HoldSignalResult
+}
+
+/**
+ * Coordinator-owned pending hold/resume tokens (issue #57). At most one engine
+ * operation is in flight per call; a toggle while pending only moves [PendingHold.targetHold]
+ * and a follow-up is issued with attempt+1 after the current one resolves.
+ *
+ * [elapsedMs] is the coordinator's existing time-source seam (see PendingSipOutgoing);
+ * timeout scheduling stays with the coordinator (see SipEndRequests).
+ */
+internal class PendingHoldRequests(private val elapsedMs: () -> Long) {
+
+    companion object {
+        /**
+         * Maintainer decision from hold-resume-design.md: 5 s covers typical
+         * PBX/mobile RTT with margin while bounding wrong-UI time. The native op
+         * is synchronous but the SIP final response is not.
+         */
+        const val CONFIRM_TIMEOUT_MS = 5_000L
+    }
+
+    private data class ExpiredHold(val token: Long, val attempt: Long, val lastIssued: Boolean)
+
+    // Never cleared: a reused callId must not resurrect an old token.
+    private val sequences = HashMap<String, Long>()
+    private val pending = HashMap<String, PendingHold>()
+    // Only the most recently expired token may be late-accepted, once, until call end.
+    private val tombstones = HashMap<String, ExpiredHold>()
+
+    fun pendingFor(callId: String): PendingHold? = pending[callId]
+
+    /**
+     * Mints a monotonic token and the first attempt for a call. The caller must
+     * first [join] any live request: this replaces the map entry.
+     */
+    fun begin(callId: String, hold: Boolean, baseline: HoldBaseline): HoldIssue {
+        val token = (sequences[callId] ?: 0L) + 1L
+        sequences[callId] = token
+        val request = PendingHold(
+            callId = callId,
+            token = token,
+            targetHold = hold,
+            attempt = 1L,
+            lastIssued = null,
+            inFlight = true,
+            baseline = baseline,
+            startedAtMs = elapsedMs()
+        )
+        pending[callId] = request
+        return HoldIssue(callId, token, request.attempt, hold)
+    }
+
+    /**
+     * Joins a toggle to the pending request. Returns a follow-up operation when none is
+     * in flight and the target differs from the last issued operation; otherwise the join
+     * waits for the in-flight operation (no second engine op).
+     */
+    fun join(callId: String, hold: Boolean): HoldIssue? {
+        val request = pending[callId] ?: return null
+        request.targetHold = hold
+        if (request.inFlight || request.lastIssued == hold) return null
+        return nextIssue(request, hold)
+    }
+
+    /** Tags the synchronous engine result with the token/attempt it was issued for. */
+    fun onEngineResult(issue: HoldIssue, accepted: Boolean): HoldOutcome {
+        val request = pending[issue.callId]
+        if (request == null || request.token != issue.token || request.attempt != issue.attempt) {
+            return HoldOutcome.Dropped
+        }
+        request.inFlight = false
+        if (!accepted) return HoldOutcome.Expired(expire(request))
+        request.lastIssued = issue.hold
+        if (request.targetHold != issue.hold) {
+            return HoldOutcome.FollowUp(nextIssue(request, request.targetHold))
+        }
+        return HoldOutcome.Accepted
+    }
+
+    /**
+     * A local-hold signal. Only a signal matching the live attempt's last issued value
+     * confirms; a late signal matching the most recently expired token is accepted once.
+     * Remote hold never reaches this path.
+     */
+    fun onLocalSignal(callId: String, hold: Boolean): HoldSignalResult {
+        val request = pending[callId]
+        if (request != null) {
+            if (request.inFlight || request.lastIssued != hold) return HoldSignalResult.Dropped
+            pending.remove(callId)
+            return HoldSignalResult.Confirmed(callId, hold, late = false)
+        }
+        val latest = tombstones[callId] ?: return HoldSignalResult.Dropped
+        if (latest.lastIssued != hold) return HoldSignalResult.Dropped
+        tombstones.remove(callId)
+        return HoldSignalResult.Confirmed(callId, hold, late = true)
+    }
+
+    /** Expires only the still-current token after the timeout has elapsed. */
+    fun expireIfTimedOut(callId: String, token: Long, nowMs: Long): HoldExpiry? {
+        val request = pending[callId] ?: return null
+        if (request.token != token || nowMs - request.startedAtMs < CONFIRM_TIMEOUT_MS) return null
+        return expire(request)
+    }
+
+    /** Call end/replacement: drop pending and tombstones without rollback. */
+    fun drop(callId: String) {
+        pending.remove(callId)
+        tombstones.remove(callId)
+    }
+
+    private fun nextIssue(request: PendingHold, hold: Boolean): HoldIssue {
+        request.attempt += 1L
+        request.inFlight = true
+        return HoldIssue(request.callId, request.token, request.attempt, hold)
+    }
+
+    private fun expire(request: PendingHold): HoldExpiry {
+        pending.remove(request.callId)
+        request.lastIssued?.let { issued ->
+            tombstones[request.callId] = ExpiredHold(request.token, request.attempt, issued)
+        }
+        return HoldExpiry(request.callId, request.token, request.baseline, request.lastIssued)
+    }
+}

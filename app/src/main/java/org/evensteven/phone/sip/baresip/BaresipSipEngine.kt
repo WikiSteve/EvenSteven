@@ -918,6 +918,12 @@ class BaresipSipEngine(
             listener.onSipLog("evensteven: hold unsupported by this baresip build: HOLD")
             return false
         }
+        // The port exposes no local-hold confirmation signal: Event has no
+        // local-hold event, DialogState only encodes {Alive, Ended, Unknown},
+        // and entry.held is adapter-local. Result.Ok below is acceptance, not
+        // confirmation, so accepted holds stay pending in the coordinator and
+        // expire to LocalHoldState.UNCERTAIN by design. Never emit
+        // onSipLocalHoldChanged from this engine.
         val result = port.hold(entry.nativeId, hold)
         reportPortResult(result, "setHold")
         return if (result is BaresipNativePort.Result.Ok && calls[key] === entry) {

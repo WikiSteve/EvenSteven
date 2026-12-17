@@ -29,6 +29,20 @@ enum class AudioRoute(@StringRes val labelRes: Int) {
     WIRED_HEADSET(R.string.audio_headset)
 }
 
+/**
+ * Local hold source of truth. [PENDING_HOLD]/[PENDING_RESUME] are requests
+ * awaiting SIP confirmation; only confirmation writes [HELD]/[IDLE].
+ * [UNCERTAIN] means an engine accepted a request but never confirmed it: it is
+ * not a request and offers no hold/resume control.
+ */
+enum class LocalHoldState {
+    IDLE,
+    HELD,
+    PENDING_HOLD,
+    PENDING_RESUME,
+    UNCERTAIN
+}
+
 @Immutable
 data class UnifiedCallInfo(
     val callId: String,
@@ -43,8 +57,13 @@ data class UnifiedCallInfo(
     val phase: CallPhase = CallPhase.IDLE,
     val connectedAtMs: Long = 0L,
     val isMuted: Boolean = false,
-    val isOnHold: Boolean = false,
-    val canHold: Boolean = true,
+    val localHold: LocalHoldState = LocalHoldState.IDLE,
+    val remoteHold: Boolean = false,
+    /**
+     * Native/Telecom capability input. SIP engines still enforce their own
+     * hold support inside the adapter; this field does not claim engine capability.
+     */
+    val engineCanHold: Boolean = true,
     val canMerge: Boolean = false,
     val isConference: Boolean = false,
     val conferenceCount: Int = 0,
@@ -77,8 +96,49 @@ data class UnifiedCallInfo(
     val confirmedCaptureAudioRoute: AudioRoute? = null,
     val recordState: RecordState = RecordState.OFF,
     val canRecord: Boolean = false
-)
+) {
+    /**
+     * Display only. The two sources stay independent: [localHold] is our
+     * request/confirmed state and [remoteHold] is what the peer or PBX reports.
+     * A pending resume keeps the last confirmed "held" display until it is
+     * confirmed or expires (no early publish); pending hold stays unheld.
+     */
+    val isOnHold: Boolean
+        get() = localHold == LocalHoldState.HELD ||
+            localHold == LocalHoldState.PENDING_RESUME ||
+            // An uncertain call shown ON_HOLD may be paused: keep the display
+            // consistent with the phase. canHold/canResume stay false.
+            (localHold == LocalHoldState.UNCERTAIN && phase == CallPhase.ON_HOLD) ||
+            remoteHold
 
+    /** A local hold/resume request is awaiting SIP confirmation. */
+    val holdPending: Boolean
+        get() = localHold == LocalHoldState.PENDING_HOLD || localHold == LocalHoldState.PENDING_RESUME
+
+    /** Resume is offered only for a confirmed local hold. Remote hold is not resumable. */
+    val canResume: Boolean
+        get() = transportType == CallTransportType.SIP &&
+            localHold == LocalHoldState.HELD &&
+            (phase == CallPhase.ACTIVE || phase == CallPhase.ON_HOLD)
+
+    /**
+     * Cellular keeps its Telecom capability. SIP derives the gate from the call
+     * state; the engine adapter still enforces its own native hold support.
+     */
+    val canHold: Boolean
+        get() = when (transportType) {
+            CallTransportType.CELLULAR -> engineCanHold
+            CallTransportType.SIP -> engineCanHold &&
+                phase == CallPhase.ACTIVE &&
+                localHold == LocalHoldState.IDLE &&
+                !remoteHold
+        }
+}
+
+/**
+ * Secondary leg summary. It intentionally carries no hold fields: hold/resume
+ * controls are offered only for the primary [UnifiedCallInfo].
+ */
 @Immutable
 data class SecondaryCallInfo(
     val callId: String,

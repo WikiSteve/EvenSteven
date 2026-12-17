@@ -14,6 +14,7 @@ class RecordingVoipListener : VoipEngineListener {
     val connected = mutableListOf<String>()
     val ended = mutableListOf<String>()
     val remoteHold = mutableListOf<Pair<String, Boolean>>()
+    val localHold = mutableListOf<Pair<String, Boolean>>()
     val encryptions = mutableListOf<Triple<String, SipMediaEncryption, Boolean>>()
     val videoStates = mutableListOf<String>()
     val audioDevices = mutableListOf<Unit>()
@@ -51,6 +52,10 @@ class RecordingVoipListener : VoipEngineListener {
 
     override fun onRemoteHoldChanged(callKey: String, onHold: Boolean) {
         remoteHold += callKey to onHold
+    }
+
+    override fun onSipLocalHoldChanged(callKey: String, onHold: Boolean) {
+        localHold += callKey to onHold
     }
 
     override fun onCallEncryptionChanged(

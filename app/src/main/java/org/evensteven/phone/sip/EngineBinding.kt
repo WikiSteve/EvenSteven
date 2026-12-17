@@ -65,6 +65,10 @@ class EngineBinding(
         if (isCurrent()) delegate.onRemoteHoldChanged(callKey, onHold)
     }
 
+    override fun onSipLocalHoldChanged(callKey: String, onHold: Boolean) {
+        if (isCurrent()) delegate.onSipLocalHoldChanged(callKey, onHold)
+    }
+
     override fun onCallEncryptionChanged(
         callKey: String,
         encryption: SipMediaEncryption,

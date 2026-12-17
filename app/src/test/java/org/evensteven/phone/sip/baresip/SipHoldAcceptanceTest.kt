@@ -113,6 +113,26 @@ class SipHoldAcceptanceTest {
     }
 
     @Test
+    fun nativeAcceptanceIsOnlyAcceptanceNotConfirmation() {
+        val key = startCall()
+        assertTrue(engine.setHold(key, true))
+        // The listener contract has onSipLocalHoldChanged, but this port has no
+        // local-hold signal: acceptance must not be reported as either a local
+        // or a remote hold confirmation.
+        assertTrue(listener.localHold.isEmpty())
+        assertTrue(listener.remoteHold.isEmpty())
+        assertTrue(engine.hasCall(key))
+    }
+
+    @Test
+    fun synchronousRemoteHoldDuringAcceptedHoldIsForwarded() {
+        val key = startCall()
+        port.onHoldHook = { id, _ -> port.emit(BaresipNativePort.Event.RemoteHold(id, true)) }
+        assertTrue(engine.setHold(key, true))
+        assertEquals(listOf(key to true), listener.remoteHold)
+    }
+
+    @Test
     fun synchronousRemoteHoldDuringHoldIsForwarded() {
         val key = startCall()
         port.onHoldHook = { id, _ -> port.emitRemoteHold(id, port.epochOf(id), true) }

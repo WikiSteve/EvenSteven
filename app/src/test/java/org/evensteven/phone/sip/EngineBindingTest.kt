@@ -8,7 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Pins issue #46 fix C: EngineBinding forwards all 12 listener
+ * Pins issue #46 fix C: EngineBinding forwards all 13 listener
  * callbacks only while its engine instance is current, and drops
  * every callback silently after invalidation.
  */
@@ -46,6 +46,10 @@ class EngineBindingTest {
 
         override fun onRemoteHoldChanged(callKey: String, onHold: Boolean) {
             calls += "onRemoteHoldChanged:$callKey:$onHold"
+        }
+
+        override fun onSipLocalHoldChanged(callKey: String, onHold: Boolean) {
+            calls += "onSipLocalHoldChanged:$callKey:$onHold"
         }
 
         override fun onCallEncryptionChanged(
@@ -102,6 +106,7 @@ class EngineBindingTest {
         binding.onCallConnected("key-1", "opus")
         binding.onCallEnded("key-1", "normal")
         binding.onRemoteHoldChanged("key-1", onHold = true)
+        binding.onSipLocalHoldChanged("key-1", onHold = true)
         binding.onCallEncryptionChanged("key-1", SipMediaEncryption.SRTP, verified = true, sasToken = "sas")
         binding.onCallVideoStateChanged("key-1", localVideoEnabled = true, remoteVideoEnabled = false, incomingVideoOffer = true, canSwitchCamera = true)
         binding.onAudioDevicesChanged()
@@ -117,6 +122,7 @@ class EngineBindingTest {
         "onCallConnected:key-1:opus",
         "onCallEnded:key-1:normal",
         "onRemoteHoldChanged:key-1:true",
+        "onSipLocalHoldChanged:key-1:true",
         "onCallEncryptionChanged:key-1:SRTP:true:sas",
         "onCallVideoStateChanged:key-1:true:false:true:true",
         "onAudioDevicesChanged",
@@ -126,7 +132,7 @@ class EngineBindingTest {
     )
 
     @Test
-    fun forwardsAllTwelveCallbacksWhenCurrent() {
+    fun forwardsAllThirteenCallbacksWhenCurrent() {
         val delegate = RecordingListener()
         val binding = EngineBinding(delegate) { true }
         fireAll(binding)

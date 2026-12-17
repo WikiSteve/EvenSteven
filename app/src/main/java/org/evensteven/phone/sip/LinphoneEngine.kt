@@ -65,6 +65,9 @@ class LinphoneEngine(
     private val incomingPins = HashMap<String, Pair<String, SipMediaEncryption>>()
     private val connectedKeys = HashSet<String>()
     private val remoteHeldKeys = HashSet<String>()
+    // Calls the core reported locally paused; StreamsRunning only confirms a
+    // resume when the call was actually paused first.
+    private val locallyPausedKeys = HashSet<String>()
     private val endedKeys = HashSet<String>()
 
     private var lastBluetoothDeviceRefresh: Long? = null
@@ -1528,8 +1531,9 @@ class LinphoneEngine(
                     }
                     log("SIP connected ($badge)")
                     listener.onCallConnected(key, badge)
-                } else if (remoteHeldKeys.remove(key)) {
-                    listener.onRemoteHoldChanged(key, false)
+                } else {
+                    if (remoteHeldKeys.remove(key)) listener.onRemoteHoldChanged(key, false)
+                    if (locallyPausedKeys.remove(key)) listener.onSipLocalHoldChanged(key, false)
                 }
                 emitEncryptionState(key, call)
                 emitVideoState(key, call, incomingVideoOffer = false)
@@ -1548,6 +1552,14 @@ class LinphoneEngine(
                     runCatching { call.acceptUpdate(null) }
                     emitVideoState(key, call, incomingVideoOffer = false)
                 }
+            }
+
+            Call.State.Paused -> {
+                // Local pause confirmed by the core. Remote pause is a
+                // different state (PausedByRemote) and stays remote-only.
+                val key = keyOf(call) ?: return
+                locallyPausedKeys.add(key)
+                listener.onSipLocalHoldChanged(key, true)
             }
 
             Call.State.PausedByRemote -> {
@@ -1585,6 +1597,7 @@ class LinphoneEngine(
         requiredByKey.remove(key)
         connectedKeys.remove(key)
         remoteHeldKeys.remove(key)
+        locallyPausedKeys.remove(key)
         incomingPins.remove(key)
         // Best-effort: never let a live recording outlive its call (issue #60 S2 staging).
         val endingCall = calls[key]

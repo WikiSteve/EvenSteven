@@ -23,6 +23,11 @@ interface VoipEngineListener {
     fun onCallConnected(callKey: String, codecName: String)
     fun onCallEnded(callKey: String, reason: String)
     fun onRemoteHoldChanged(callKey: String, onHold: Boolean)
+    /**
+     * Engine-reported LOCAL hold/resume for [callKey]. Remote hold stays on
+     * [onRemoteHoldChanged]; implementations must never route one into the other.
+     */
+    fun onSipLocalHoldChanged(callKey: String, onHold: Boolean) = Unit
     fun onCallEncryptionChanged(
         callKey: String,
         encryption: SipMediaEncryption,

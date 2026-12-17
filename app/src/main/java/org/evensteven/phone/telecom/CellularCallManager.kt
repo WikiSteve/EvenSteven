@@ -42,6 +42,7 @@ import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.userIdFromHandleString
 import org.evensteven.phone.model.CallPhase
 import org.evensteven.phone.model.CallTransportType
+import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.SecondaryCallInfo
 import org.evensteven.phone.model.UnifiedCallInfo
 import org.evensteven.phone.model.CallerNameSource
@@ -574,8 +575,8 @@ class CellularCallManager(
             phase = phase,
             connectedAtMs = details.connectTimeMillis,
             isMuted = isMuted,
-            isOnHold = state == Call.STATE_HOLDING,
-            canHold = canHold,
+            localHold = if (state == Call.STATE_HOLDING) LocalHoldState.HELD else LocalHoldState.IDLE,
+            engineCanHold = canHold,
             canMerge = canMerge,
             isConference = isConf,
             conferenceCount = call.children.size,

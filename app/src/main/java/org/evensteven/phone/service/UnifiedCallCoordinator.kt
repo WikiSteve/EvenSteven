@@ -42,6 +42,7 @@ import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.CallPhase
 import org.evensteven.phone.model.CallerNameSource
 import org.evensteven.phone.model.CallTransportType
+import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.RegistrationState
 import org.evensteven.phone.model.SipAccount
 import org.evensteven.phone.model.SipCallStatsSnapshot
@@ -128,6 +129,7 @@ class UnifiedCallCoordinator(
     private var incomingSipUiShownForCallId: String? = null
 
     private val pendingSipOutgoing = PendingSipOutgoing(SystemClock::elapsedRealtime)
+    private val pendingHolds = PendingHoldRequests(SystemClock::elapsedRealtime)
 
     private var lastPlacedKey: String? = null
     private var lastPlacedAtMs: Long = 0L
@@ -534,7 +536,13 @@ class UnifiedCallCoordinator(
         val primary = callState.value.primaryCall ?: return
         when (primary.transportType) {
             CallTransportType.CELLULAR -> cellularCallManager.toggleHold()
-            CallTransportType.SIP -> setSipHold(primary.callId, !primary.isOnHold)
+            CallTransportType.SIP -> {
+                // While pending, a toggle joins the request instead of reading the
+                // not-yet-published display state.
+                val pending = pendingHolds.pendingFor(primary.callId)
+                val target = if (pending != null) !pending.targetHold else !primary.isOnHold
+                setSipHold(primary.callId, target)
+            }
         }
     }
 
@@ -1184,22 +1192,141 @@ class UnifiedCallCoordinator(
             onSipLog("SIP $operation failed: stale connection")
             return false
         }
-        val isSecondary = _sipSecondaryLeg.value?.callId == callId
-        val current = if (isSecondary) _sipSecondaryLeg.value else _sipActiveCall.value
-        val updated = acceptedSipHold(callId, hold, { current }) {
-            liveEngine.setHold(callId, hold)
-        }
-        if (updated == null) {
+        val current = sipCallById(callId)
+        if (current == null) {
             onSipLog("SIP $operation failed: not accepted")
             return false
         }
-        if (liveEngine !== engine || connection !== sipConnections[callId]) {
-            onSipLog("SIP $operation failed: call changed")
+
+        val pending = pendingHolds.pendingFor(callId)
+        if (pending != null) {
+            // Double-toggle join: move the target only; at most one op stays in flight.
+            val followUp = pendingHolds.join(callId, hold)
+            if (followUp == null) return true
+            return runHoldIssue(liveEngine, connection, followUp)
+        }
+
+        val pendingInfo = SipCallTransitions.hold(current, callId, hold)
+        if (pendingInfo == null) {
+            onSipLog("SIP $operation failed: not accepted")
             return false
         }
-        if (isSecondary) _sipSecondaryLeg.value = updated else _sipActiveCall.value = updated
-        if (hold) connection?.setOnHold() else connection?.setActive()
-        return true
+        val baseline = HoldBaseline(
+            localHold = current.localHold == LocalHoldState.HELD,
+            remoteHold = current.remoteHold,
+            phase = current.phase
+        )
+        val issue = pendingHolds.begin(callId, hold, baseline)
+        // Pending is a separate field: isOnHold/phase stay at the confirmed baseline.
+        publishSipCall(callId, pendingInfo)
+        scheduleHoldTimeout(callId, issue.token)
+        return runHoldIssue(liveEngine, connection, issue)
+    }
+
+    private fun runHoldIssue(eng: SipEngine, connection: VoipConnection?, issue: HoldIssue): Boolean {
+        var outcome = issueHoldAttempt(eng, issue)
+        while (outcome is HoldOutcome.FollowUp) {
+            outcome = issueHoldAttempt(eng, outcome.issue)
+        }
+        if (eng !== engine || connection !== sipConnections[issue.callId]) {
+            val pending = pendingHolds.pendingFor(issue.callId)
+            pendingHolds.drop(issue.callId)
+            // A replaced call that still exists must not stay stuck in PENDING; an
+            // ended call has nothing left to restore.
+            if (pending != null && sipCallById(issue.callId) != null) {
+                resolveHoldExpiry(
+                    HoldExpiry(issue.callId, issue.token, pending.baseline, pending.lastIssued)
+                )
+            }
+            return false
+        }
+        return when (outcome) {
+            HoldOutcome.Accepted -> true
+            is HoldOutcome.Expired -> {
+                resolveHoldExpiry(outcome.expiry)
+                onSipLog("SIP ${if (issue.hold) "hold" else "resume"} failed: not accepted")
+                false
+            }
+            // Unreachable: the while loop above drains every FollowUp.
+            is HoldOutcome.FollowUp -> error("FollowUp reached settled when: ${outcome.issue}")
+            HoldOutcome.Dropped -> false
+        }
+    }
+
+    private fun issueHoldAttempt(eng: SipEngine, issue: HoldIssue): HoldOutcome {
+        val accepted = acceptedSipHold(issue.callId, { sipCallById(issue.callId) }) {
+            runCatching { eng.setHold(issue.callId, issue.hold) }.getOrDefault(false)
+        }
+        return pendingHolds.onEngineResult(issue, accepted)
+    }
+
+    private fun scheduleHoldTimeout(callId: String, token: Long) {
+        scope.launch {
+            delay(PendingHoldRequests.CONFIRM_TIMEOUT_MS)
+            val expiry = pendingHolds.expireIfTimedOut(
+                callId,
+                token,
+                SystemClock.elapsedRealtime()
+            ) ?: return@launch
+            resolveHoldExpiry(expiry)
+        }
+    }
+
+    /**
+     * Resolves an expired pending hold request. A null [HoldExpiry.lastIssued]
+     * means the engine refused every operation and never moved, so the
+     * pre-request baseline is still the truth. Otherwise an operation was
+     * accepted but never confirmed: the call becomes UNCERTAIN and Telecom
+     * follows the last accepted direction, never the baseline.
+     */
+    private fun resolveHoldExpiry(expiry: HoldExpiry) {
+        val lastIssued = expiry.lastIssued
+        if (lastIssued == null) {
+            updateSipCallById(expiry.callId) { current ->
+                SipCallTransitions.restoreHoldBaseline(current, expiry.baseline)
+            }
+            // Re-sync Telecom with the restored local state (VoipConnection onHold/onUnhold direction).
+            val connection = sipConnections[expiry.callId]
+            if (expiry.baseline.localHold) connection?.setOnHold() else connection?.setActive()
+            onSipLog("SIP hold/resume unconfirmed: rolled back")
+            return
+        }
+        updateSipCallById(expiry.callId) { current ->
+            SipCallTransitions.holdUncertain(current, expiry.callId, lastIssued)
+        }
+        // Telecom follows the last accepted engine direction; the coordinator UI
+        // stays UNCERTAIN until a late confirmation arrives.
+        val connection = sipConnections[expiry.callId]
+        if (lastIssued) connection?.setOnHold() else connection?.setActive()
+        onSipLog("SIP hold/resume unconfirmed: uncertain")
+    }
+
+    override fun onSipLocalHoldChanged(callKey: String, onHold: Boolean) {
+        when (val signal = pendingHolds.onLocalSignal(callKey, onHold)) {
+            is HoldSignalResult.Confirmed -> {
+                updateSipCallById(callKey) { current ->
+                    SipCallTransitions.confirmedLocalHold(current, callKey, signal.hold)
+                }
+                val connection = sipConnections[callKey]
+                if (signal.hold) connection?.setOnHold() else connection?.setActive()
+                if (signal.late) onSipLog("SIP hold/resume confirmed after expiry")
+            }
+            HoldSignalResult.Dropped -> Unit
+        }
+    }
+
+    private fun sipCallById(callId: String): UnifiedCallInfo? {
+        val secondary = _sipSecondaryLeg.value
+        if (secondary?.callId == callId) return secondary
+        return _sipActiveCall.value?.takeIf { it.callId == callId }
+    }
+
+    private fun publishSipCall(callId: String, info: UnifiedCallInfo) {
+        if (_sipSecondaryLeg.value?.callId == callId) {
+            _sipSecondaryLeg.value = info
+        } else {
+            _sipActiveCall.value = info
+        }
     }
 
     private fun pauseActiveSipCallIfAny() {
@@ -1321,7 +1448,7 @@ class UnifiedCallCoordinator(
             availableRoutes = engine?.availableRoutes() ?: info.availableRoutes
         ) ?: return
         CustomRingbackManager.stop()
-        if (info.connectedAtMs <= 0L && !updated.isOnHold) {
+        if (info.connectedAtMs <= 0L && !updated.isOnHold && !updated.holdPending) {
             glyphManager.onCallConnected(settingsRepository.isNothingGlyphEnabled())
             sipConnections[callKey]?.setActive()
         }
@@ -1532,6 +1659,8 @@ class UnifiedCallCoordinator(
     }
 
     private fun clearSipActiveCall(callKey: String) {
+        // Call end/replacement drops pending without rollback: nothing left to restore.
+        pendingHolds.drop(callKey)
         // #59 fix-4: secondary leg end/hangup clears ONLY leg2; primary untouched.
         val secondary = _sipSecondaryLeg.value
         if (secondary?.callId == callKey) {

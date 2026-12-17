@@ -4,6 +4,7 @@ import org.evensteven.phone.model.AccountStatus
 import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.CallPhase
 import org.evensteven.phone.model.CallTransportType
+import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.RegistrationState
 import org.evensteven.phone.model.SecondaryCallInfo
 import org.evensteven.phone.model.SimLineDescriptor
@@ -28,8 +29,7 @@ class UnifiedCallComposerTest {
     private fun sipCall(
         callId: String = "sip-1",
         phase: CallPhase = CallPhase.ACTIVE,
-        isIncoming: Boolean = false,
-        isOnHold: Boolean = false
+        isIncoming: Boolean = false
     ): UnifiedCallInfo = UnifiedCallInfo(
         callId = callId,
         transportType = CallTransportType.SIP,
@@ -38,15 +38,13 @@ class UnifiedCallComposerTest {
         remoteNumber = "+1555000101",
         remoteName = "Sip Remote",
         isIncoming = isIncoming,
-        phase = phase,
-        isOnHold = isOnHold
+        phase = phase
     )
 
     private fun cellCall(
         callId: String = "cell-1",
         phase: CallPhase = CallPhase.ACTIVE,
-        isIncoming: Boolean = false,
-        isOnHold: Boolean = false
+        isIncoming: Boolean = false
     ): UnifiedCallInfo = UnifiedCallInfo(
         callId = callId,
         transportType = CallTransportType.CELLULAR,
@@ -55,8 +53,7 @@ class UnifiedCallComposerTest {
         remoteNumber = "+1555000102",
         remoteName = "Cell Remote",
         isIncoming = isIncoming,
-        phase = phase,
-        isOnHold = isOnHold
+        phase = phase
     )
 
     private fun secondaryOf(
@@ -204,6 +201,19 @@ class UnifiedCallComposerTest {
         assertEquals(sip, state.primaryCall)
         assertEquals(CallTransportType.CELLULAR, state.secondaryCall?.transportType)
         assertEquals(CallPhase.DIALING, state.secondaryCall?.phase)
+    }
+
+    @Test
+    fun compose_carriesDerivedSipHoldControls() {
+        val active = sipCall(phase = CallPhase.ACTIVE)
+        val activeState = UnifiedCallComposer.compose(null, null, active)
+        assertTrue(activeState.primaryCall!!.canHold)
+        assertFalse(activeState.primaryCall!!.holdPending)
+
+        val pending = active.copy(localHold = LocalHoldState.PENDING_HOLD)
+        val pendingState = UnifiedCallComposer.compose(null, null, pending)
+        assertFalse(pendingState.primaryCall!!.canHold)
+        assertTrue(pendingState.primaryCall!!.holdPending)
     }
 
     @Test
