@@ -353,7 +353,11 @@ def short_literal(literal, limit=120):
 FORMAT_SPEC_RE = re.compile(
     r"%"
     r"(?:(\d+)\$)?"          # optional positional index
-    r"([#0\- +]*)"           # flags
+    # Flags: deliberately no space flag. A literal percent followed
+    # by a word ("50% off", "100% done") must stay literal text; with
+    # ' ' in this class the word space is consumed as the space flag
+    # and the next letter becomes a phantom conversion (% o, % d).
+    r"([#0\-+]*)"
     r"(\d+|\*)?"             # width (numeric or '*')
     r"(?:\.(\d+|\*))?"       # precision
     r"(?:hh|ll|h|l)?"        # length modifiers
@@ -594,8 +598,18 @@ def check_parity(root, res_dirs, strict, findings, stats):
         # For every <string> and plurals <item> present in both base and
         # locale, the argument multiset (index + conversion) must match.
         # Positional reordering (%2$s %1$s) is OK (compared by index/type).
-        base_first_string = qualifiers["values"]["first_string"]
-        base_first_plural = qualifiers["values"]["first_plural"]
+        if "values" not in qualifiers:
+            if locale_names:
+                raise CheckerIOError(
+                    f"missing base values/ for module {module}: "
+                    f"locale dirs {sorted(locale_names)} have no base "
+                    f"to compare against"
+                )
+            base_first_string = {}
+            base_first_plural = {}
+        else:
+            base_first_string = qualifiers["values"]["first_string"]
+            base_first_plural = qualifiers["values"]["first_plural"]
 
         def _report_fmt(loc_value, base_value, label, e):
             base_args = format_args(base_value)

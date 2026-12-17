@@ -297,6 +297,34 @@ class FormatArgTests(Case):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("parity-format-args", r.stdout)
 
+    def test_percent_literal_before_word_is_not_argument(self):
+        # Regression (#188 follow-up): "50% off" — the space after a
+        # literal % must not be consumed as the space flag, which
+        # turned 'o' into a phantom %o format argument.
+        self._write_both("50% off today", "Heute 50% Rabatt")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_percent_done_literal_is_not_argument(self):
+        self._write_both("100% done", "100% erledigt")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("parity-format-args", r.stdout)
+
+    def test_missing_base_values_dir_is_io_error_not_crash(self):
+        # Regression (#188 follow-up): locale dirs without a base
+        # values/ crashed with KeyError: 'values'. Must be a clean
+        # usage/IO error (exit 2), no traceback.
+        import shutil
+
+        shutil.rmtree(self.root / "app/src/main/res/values")
+        r = run_checker(self.root)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("missing base values", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertNotIn("KeyError", r.stderr)
+
     def test_percent_escape_mismatch_fails(self):
         # Base has a real %2$s; locale dropped it and only kept %% escapes.
         self._write_both("100%% %2$s %1$s", "100%% erledigt")
