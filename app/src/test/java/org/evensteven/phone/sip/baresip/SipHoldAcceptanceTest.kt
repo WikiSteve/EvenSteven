@@ -87,7 +87,7 @@ class SipHoldAcceptanceTest {
     @Test
     fun synchronousEndDuringHoldIsNotAcceptedAndDoesNotResurrect() {
         val key = startCall()
-        port.onHoldHook = { id, _ -> port.emit(BaresipNativePort.Event.CallEnded(id, "normal")) }
+        port.onHoldHook = { id, _ -> port.emitCallEnded(id, port.epochOf(id), "normal") }
         assertFalse(engine.setHold(key, true))
         assertFalse(engine.hasCall(key))
         assertEquals(listOf("$key:normal"), listener.ended)
@@ -96,25 +96,26 @@ class SipHoldAcceptanceTest {
     @Test
     fun synchronousReplacementDuringHoldIsNotAccepted() {
         val key = startCall()
+        var replacement: String? = null
         port.onHoldHook = { id, _ ->
-            port.emit(BaresipNativePort.Event.CallEnded(id, "normal"))
-            // #45 F3a: replacement via makeCall rebind (clears the
-            // tombstone); an incoming resurrection would be suppressed.
+            port.emitCallEnded(id, port.epochOf(id), "normal")
+            // #45 F3: the recycled native id binds a new logical key.
             port.nextCallId = id
-            engine.makeCall("acc-1", "sip:bob@example.com")
+            replacement = engine.makeCall("acc-1", "sip:bob@example.com")
         }
-        // The replacement is a different live entry under the same key: the
-        // in-flight hold was issued against the ended call, not this one.
+        // The replacement is a different live entry: the in-flight hold was
+        // issued against the ended call, not this one.
         assertFalse(engine.setHold(key, true))
-        assertTrue(engine.hasCall(key))
+        assertNotNull(replacement)
+        assertTrue(engine.hasCall(replacement!!))
         port.onHoldHook = null
-        assertTrue(engine.setHold(key, true))
+        assertTrue(engine.setHold(replacement!!, true))
     }
 
     @Test
     fun synchronousRemoteHoldDuringHoldIsForwarded() {
         val key = startCall()
-        port.onHoldHook = { id, _ -> port.emit(BaresipNativePort.Event.RemoteHold(id, true)) }
+        port.onHoldHook = { id, _ -> port.emitRemoteHold(id, port.epochOf(id), true) }
         port.holdResult = BaresipNativePort.Result.Error(488, "hold rejected")
         assertFalse(engine.setHold(key, false))
         assertEquals(listOf(key to true), listener.remoteHold)
@@ -125,7 +126,7 @@ class SipHoldAcceptanceTest {
         val key = startCall()
         port.holdResult = BaresipNativePort.Result.Error(488, "hold rejected")
         assertFalse(engine.setHold(key, true))
-        port.emit(BaresipNativePort.Event.RemoteHold(key, true))
+        port.emitRemoteHold(key, port.epochOf(key), true)
         assertEquals(listOf(key to true), listener.remoteHold)
     }
 

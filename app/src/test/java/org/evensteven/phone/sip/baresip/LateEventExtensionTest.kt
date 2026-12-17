@@ -45,13 +45,13 @@ class LateEventExtensionTest {
 
     @Test fun localHangupEndsOnceEvenWhenNativeEndArrivesLater() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallConnected(key, "opus"))
+        port.emitCallConnected(key, port.epochOf(key), "opus")
 
         assertTrue(engine.hangup(key))
         assertFalse(engine.hasCall(key))
         assertEquals(listOf("$key:local hangup"), listener.ended)
 
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
         assertFalse(engine.hangup(key))
         assertEquals(listOf(key), port.hungUp)
         assertEquals(listOf("$key:local hangup"), listener.ended)
@@ -59,15 +59,15 @@ class LateEventExtensionTest {
 
     @Test fun lateConnectedAfterLocalHangupDoesNotResurrectOrRepeatTeardown() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallRinging(key, false))
+        port.emitCallRinging(key, port.epochOf(key), false)
 
         assertTrue(engine.hangup(key))
         assertFalse(engine.hasCall(key))
         assertEquals(listOf("$key:local hangup"), listener.ended)
         assertEquals(listOf(key), port.hungUp)
 
-        port.emit(BaresipNativePort.Event.CallConnected(key, "opus"))
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
+        port.emitCallConnected(key, port.epochOf(key), "opus")
+        port.emitCallEnded(key, port.epochOf(key), "normal")
 
         assertTrue("late connected must not resurrect the call", listener.connected.isEmpty())
         assertFalse(engine.hasCall(key))
@@ -92,29 +92,29 @@ class LateEventExtensionTest {
         assertTrue(engine.hasCall(key))
         assertTrue(listener.ended.isEmpty())
 
-        port.emit(BaresipNativePort.Event.CallEnded(key, "remote"))
+        port.emitCallEnded(key, port.epochOf(key), "remote")
         assertEquals(listOf("$key:remote"), listener.ended)
     }
 
     @Test fun lateRemoteHoldAfterEndSuppressed() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
-        port.emit(BaresipNativePort.Event.RemoteHold(key, true))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
+        port.emitRemoteHold(key, port.epochOf(key), true)
         assertTrue(listener.remoteHold.isEmpty())
         assertEquals(1, listener.ended.size)
     }
 
     @Test fun lateRingingAfterEndSuppressed() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
-        port.emit(BaresipNativePort.Event.CallRinging(key, false))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
+        port.emitCallRinging(key, port.epochOf(key), false)
         assertTrue(listener.ringing.isEmpty())
     }
 
     @Test fun lateEncryptionAfterEndSuppressedAndNoSecondHangup() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
-        port.emit(BaresipNativePort.Event.Encryption(key, SipMediaEncryption.NONE))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
+        port.emitEncryption(key, port.epochOf(key), SipMediaEncryption.NONE)
         assertTrue(listener.encryptions.isEmpty())
         assertTrue("no mandatory hangup for a dead call", port.hungUp.isEmpty())
         assertEquals(1, listener.ended.size)
@@ -122,8 +122,8 @@ class LateEventExtensionTest {
 
     @Test fun lateVideoStateAfterEndSuppressed() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallEnded(key, "normal"))
-        port.emit(BaresipNativePort.Event.VideoState(key, true, false, false, false))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
+        port.emitVideoState(key, port.epochOf(key), true, false, false, false)
         assertTrue(listener.videoStates.isEmpty())
     }
 
@@ -131,7 +131,7 @@ class LateEventExtensionTest {
         val key = startCall()
         // Port re-enters synchronously with CallEnded during hangup.
         port.hangupReentersEnd = true
-        port.emit(BaresipNativePort.Event.Encryption(key, SipMediaEncryption.NONE))
+        port.emitEncryption(key, port.epochOf(key), SipMediaEncryption.NONE)
         assertEquals(listOf(key), port.hungUp)
         assertEquals("exactly one end", listOf("$key:unencrypted media rejected").size, listener.ended.size)
         assertEquals(listOf("$key:unencrypted media rejected"), listener.ended)
@@ -140,11 +140,11 @@ class LateEventExtensionTest {
 
     @Test fun validEventsBeforeEndStillForwarded() {
         val key = startCall()
-        port.emit(BaresipNativePort.Event.CallRinging(key, false))
-        port.emit(BaresipNativePort.Event.CallConnected(key, "opus"))
-        port.emit(BaresipNativePort.Event.RemoteHold(key, true))
-        port.emit(BaresipNativePort.Event.Encryption(key, SipMediaEncryption.SRTP, verified = true, sasToken = "1234"))
-        port.emit(BaresipNativePort.Event.VideoState(key, true, false, false, false))
+        port.emitCallRinging(key, port.epochOf(key), false)
+        port.emitCallConnected(key, port.epochOf(key), "opus")
+        port.emitRemoteHold(key, port.epochOf(key), true)
+        port.emitEncryption(key, port.epochOf(key), SipMediaEncryption.SRTP, verified = true, sasToken = "1234")
+        port.emitVideoState(key, port.epochOf(key), true, false, false, false)
         assertEquals(listOf("$key:false"), listener.ringing)
         assertEquals(listOf("$key:opus"), listener.connected)
         assertEquals(listOf(key to true), listener.remoteHold)
@@ -154,8 +154,8 @@ class LateEventExtensionTest {
     }
 
     @Test fun unknownCallEventsNeverEndOrConnect() {
-        port.emit(BaresipNativePort.Event.CallEnded("ghost", "normal"))
-        port.emit(BaresipNativePort.Event.CallConnected("ghost", "opus"))
+        port.emitCallEnded("ghost", port.epochOf("ghost"), "normal")
+        port.emitCallConnected("ghost", port.epochOf("ghost"), "opus")
         assertTrue(listener.ended.isEmpty())
         assertTrue(listener.connected.isEmpty())
     }
@@ -174,7 +174,7 @@ class LateEventExtensionTest {
     @Test fun staleIncomingAfterAccountRemovalIsRejected() {
         engine.syncAccounts(listOf(account()))
         engine.syncAccounts(emptyList())
-        port.emit(BaresipNativePort.Event.IncomingCall("gone", "acc-1", "101", "Bob", false))
+        port.emitIncomingCall("gone", port.epochOf("gone"), "acc-1", "101", "Bob", false)
         assertTrue(listener.incoming.isEmpty())
         assertEquals(listOf("gone"), port.hungUp)
     }
@@ -184,7 +184,7 @@ class LateEventExtensionTest {
         engine.close()
         engine.close()
         engine.syncAccounts(listOf(account()))
-        port.emit(BaresipNativePort.Event.IncomingCall("late", "acc-1", "101", "Bob", false))
+        port.emitIncomingCall("late", port.epochOf("late"), "acc-1", "101", "Bob", false)
         assertEquals(1, port.shutdownCount)
         assertEquals(1, port.added.size)
         assertTrue(listener.incoming.isEmpty())

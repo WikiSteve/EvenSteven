@@ -58,18 +58,18 @@ class LateEventTest {
 
     @Test fun noConnectedAfterEnd() {
         val key=startCall()
-        port.emit(BaresipNativePort.Event.CallEnded(key,"normal"))
-        port.emit(BaresipNativePort.Event.CallConnected(key,"opus"))
+        port.emitCallEnded(key, port.epochOf(key), "normal")
+        port.emitCallConnected(key, port.epochOf(key), "opus")
         assertTrue(listener.connected.isEmpty())
     }
     @Test fun endOnlyOnce() {
         val key=startCall()
-        repeat(2) { port.emit(BaresipNativePort.Event.CallEnded(key,"normal")) }
+        repeat(2) { port.emitCallEnded(key, port.epochOf(key), "normal") }
         assertEquals(1,listener.ended.size)
     }
     @Test fun connectedDuringLocalHangupIsSuppressed() {
         val key=startCall()
-        port.emit(BaresipNativePort.Event.CallRinging(key,false))
+        port.emitCallRinging(key, port.epochOf(key), false)
         // Peer answers at the same moment the local hangup runs: the native
         // layer re-enters with CallConnected from inside port.hangup().
         port.hangupReentersConnected=true

@@ -102,7 +102,7 @@ class DiagnosticPrivacyTest {
         val secret = "SECRET_ANSWER_12cd"
         syncOk()
         val key = "SECRET_INCOMING_KEY"
-        port.emit(BaresipNativePort.Event.IncomingCall(key, "acc-1", "101", "Bob"))
+        port.emitIncomingCall(key, port.epochOf(key), "acc-1", "101", "Bob")
         port.answerResult = err(486, secret)
         engine.answer(key)
         assertNoSentinel(secret, key)
@@ -248,11 +248,12 @@ class DiagnosticPrivacyTest {
     @Test
     fun lateEventLogsHaveNoDynamicCallIds() {
         val ghost = "SECRET_GHOST_CALL_6a14"
-        port.emit(BaresipNativePort.Event.CallRinging(ghost, false))
-        port.emit(BaresipNativePort.Event.CallConnected(ghost, "opus"))
-        port.emit(BaresipNativePort.Event.CallEnded(ghost, "normal"))
-        port.emit(BaresipNativePort.Event.RemoteHold(ghost, true))
-        port.emit(BaresipNativePort.Event.Encryption(ghost, SipMediaEncryption.NONE))
+        val ghostEpoch = port.epochOf(ghost)
+        port.emitCallRinging(ghost, ghostEpoch, false)
+        port.emitCallConnected(ghost, ghostEpoch, "opus")
+        port.emitCallEnded(ghost, ghostEpoch, "normal")
+        port.emitRemoteHold(ghost, ghostEpoch, true)
+        port.emitEncryption(ghost, ghostEpoch, SipMediaEncryption.NONE)
         assertNoSentinel(ghost)
         assertTrue(listener.logs.any { it.contains("late ringing") })
         assertTrue(listener.logs.any { it.contains("late connect") })
@@ -265,9 +266,9 @@ class DiagnosticPrivacyTest {
     fun unencryptedMediaLogHasNoDynamicCallId() {
         val key = startCall()
         // Port makes a recognizable id by default? nextCallId is call-1; use incoming with secret id.
-        port.emit(BaresipNativePort.Event.IncomingCall("SECRET_INCALL_59d2", "acc-1", "101", "Bob", false))
+        port.emitIncomingCall("SECRET_INCALL_59d2", port.epochOf("SECRET_INCALL_59d2"), "acc-1", "101", "Bob", false)
         listener.logs.clear()
-        port.emit(BaresipNativePort.Event.Encryption("SECRET_INCALL_59d2", SipMediaEncryption.NONE))
+        port.emitEncryption("SECRET_INCALL_59d2", port.epochOf("SECRET_INCALL_59d2"), SipMediaEncryption.NONE)
         assertNoSentinel("SECRET_INCALL_59d2")
         assertTrue(listener.logs.any { it.contains("unencrypted media") && it.contains("terminating") })
         // Functional callback still fires with the real key (not a log).
@@ -290,7 +291,7 @@ class DiagnosticPrivacyTest {
     fun functionalCallbacksStillReceiveLegitData() {
         syncOk()
         // Incoming call number/name.
-        port.emit(BaresipNativePort.Event.IncomingCall("in-privacy-1", "acc-1", "+15550001111", "Bob Privacy", true))
+        port.emitIncomingCall("in-privacy-1", port.epochOf("in-privacy-1"), "acc-1", "+15550001111", "Bob Privacy", true)
         assertEquals(listOf("in-privacy-1:acc-1:+15550001111:Bob Privacy:true"), listener.incoming)
 
         // Native registration event detail untouched.
@@ -311,7 +312,7 @@ class DiagnosticPrivacyTest {
         assertEquals(listOf("m-legit-1:FAILED:legit error detail 480"), listener.messageStates)
 
         // Call ended reason untouched.
-        port.emit(BaresipNativePort.Event.CallEnded("in-privacy-1", "legit reason busy"))
+        port.emitCallEnded("in-privacy-1", port.epochOf("in-privacy-1"), "legit reason busy")
         assertEquals(listOf("in-privacy-1:legit reason busy"), listener.ended)
     }
 

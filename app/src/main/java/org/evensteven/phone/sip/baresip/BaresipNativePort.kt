@@ -1,5 +1,6 @@
 package org.evensteven.phone.sip.baresip
 
+import java.util.concurrent.atomic.AtomicLong
 import org.evensteven.phone.model.AudioCodecPreference
 import org.evensteven.phone.model.AudioRoute
 import org.evensteven.phone.model.MediaRelayPolicy
@@ -18,11 +19,28 @@ import org.evensteven.phone.sip.SignalingProxyType
  * inline. Queue all other callbacks until the initiating method returns.
  * Never log account credentials or relay raw SIP traces to the UI.
  *
+ * Call epochs (#45 F3): every call-scoped event also carries an `epoch`
+ * minted once per native dialog incarnation by the port (see
+ * [mintCallEpoch]). The value is captured when the callback is queued, never
+ * looked up at delivery, and never reset: a port can outlive an engine
+ * instance. A recycled native id always receives a strictly larger epoch
+ * than its previous incarnation, so consumers can tell incarnations apart.
+ * The port must drop an event whose dialog it cannot identify rather than
+ * fabricate an epoch.
+ *
  * The real implementation would bind libbaresip (JNI or a CLI/control socket);
  * JVM tests inject a fake. Only the EvenSteven model types are used - there are
  * no parallel engine/model types in this module.
  */
 interface BaresipNativePort {
+
+    companion object {
+        // Shared never-reset source: a port can outlive an engine instance.
+        private val callEpoch = AtomicLong()
+
+        /** Mint the next monotonic dialog-incarnation epoch. Never reset. */
+        fun mintCallEpoch(): Long = callEpoch.incrementAndGet()
+    }
 
     /** What this baresip build actually provides. A missing capability must fail, never degrade. */
     data class Capabilities(
@@ -155,9 +173,9 @@ interface BaresipNativePort {
         TURN_RELAY,
     }
 
-    /** Explicit native outcome. */
+    /** Explicit native outcome. Call creation carries the minted dialog epoch. */
     sealed interface Result {
-        data class Ok(val value: String? = null) : Result
+        data class Ok(val value: String? = null, val epoch: Long? = null) : Result
         data class Unsupported(val feature: Feature) : Result
         data class Error(val code: Int, val message: String) : Result
     }
@@ -173,19 +191,21 @@ interface BaresipNativePort {
 
         data class IncomingCall(
             val callId: String,
+            val epoch: Long,
             val accountId: String,
             val number: String,
             val name: String,
             val hasVideoOffer: Boolean = false,
         ) : Event
 
-        data class CallRinging(val callId: String, val earlyMedia: Boolean) : Event
-        data class CallConnected(val callId: String, val codecName: String) : Event
-        data class CallEnded(val callId: String, val reason: String) : Event
-        data class RemoteHold(val callId: String, val onHold: Boolean) : Event
+        data class CallRinging(val callId: String, val epoch: Long, val earlyMedia: Boolean) : Event
+        data class CallConnected(val callId: String, val epoch: Long, val codecName: String) : Event
+        data class CallEnded(val callId: String, val epoch: Long, val reason: String) : Event
+        data class RemoteHold(val callId: String, val epoch: Long, val onHold: Boolean) : Event
 
         data class Encryption(
             val callId: String,
+            val epoch: Long,
             val encryption: SipMediaEncryption,
             val verified: Boolean = false,
             val sasToken: String = "",
@@ -193,6 +213,7 @@ interface BaresipNativePort {
 
         data class VideoState(
             val callId: String,
+            val epoch: Long,
             val localVideoEnabled: Boolean,
             val remoteVideoEnabled: Boolean,
             val incomingVideoOffer: Boolean,
@@ -232,10 +253,28 @@ interface BaresipNativePort {
     fun register(accountId: String, refresh: Boolean, attemptId: Long): Result
 
     // ---- call lifecycle ----
+    /**
+     * Start an outgoing call.
+     *
+     * Mint exactly one epoch with [mintCallEpoch] when the native dialog is
+     * created and return it as `Result.Ok(value = callId, epoch = E)`. Every
+     * callback queued for that dialog must carry the same E, captured when it
+     * was queued. Incoming calls mint their epoch in the native incoming
+     * callback and carry it on [Event.IncomingCall] instead.
+     */
     fun makeCall(accountId: String, target: String, video: Boolean): Result
     fun answer(callId: String, video: Boolean): Result
-    fun decline(callId: String, busy: Boolean): Result
-    fun hangup(callId: String): Result
+    /**
+     * Decline the incoming call identified by [callId] and [epoch].
+     *
+     * [epoch] is the dialog incarnation the caller owns (see the call-epoch
+     * contract above). An implementation must never act on a recycled native
+     * id: when the native dialog is not positively [epoch], it must no-op and
+     * may report [Result.Ok] (the caller already dropped the call locally).
+     */
+    fun decline(callId: String, epoch: Long, busy: Boolean): Result
+    /** Hang up [callId] only while it is still the [epoch] incarnation; otherwise no-op. */
+    fun hangup(callId: String, epoch: Long): Result
 
     /** Native dialog state reported by [dialogState]. */
     enum class DialogState { Alive, Ended, Unknown }
@@ -243,17 +282,18 @@ interface BaresipNativePort {
     /**
      * Query the native dialog behind [callId] for reconcile/end checks.
      *
-     * Implementations must query the native dialog itself, never an
-     * adapter-side call map, and must return [DialogState.Unknown] when the
-     * dialog cannot be positively identified. This is safe against recycled
-     * native pointers only because implementations must mint a unique call
-     * ID for every call even when libbaresip recycles a pointer, capturing
-     * that ID when queuing each callback (see the interface KDoc above:
-     * lines 13-14). The conservative default keeps
+     * [epoch] identifies the dialog incarnation the caller believes it owns;
+     * an implementation must return [DialogState.Unknown] when the native
+     * dialog cannot be positively identified as that incarnation. This is
+     * safe against recycled native pointers: the port mints a unique call ID
+     * and epoch for every call even when libbaresip recycles a pointer,
+     * capturing both when queuing each callback (see the interface KDoc
+     * above). Implementations must query the native dialog itself, never an
+     * adapter-side call map. The conservative default keeps
      * [org.evensteven.phone.sip.SipEngine.reconcileEnd] fail-closed for
      * ports that do not implement the query.
      */
-    fun dialogState(callId: String): DialogState = DialogState.Unknown
+    fun dialogState(callId: String, epoch: Long): DialogState = DialogState.Unknown
 
     fun hold(callId: String, hold: Boolean): Result
     fun setMute(muted: Boolean): Result
