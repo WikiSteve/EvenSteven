@@ -798,7 +798,66 @@ def build_parser() -> argparse.ArgumentParser:
     ra.add_argument("--target", help="targetNumber (default: null)")
     ra.set_defaults(func=cmd_raw)
 
+    cf = sub.add_parser(
+        "conformance",
+        help="Run the es-remote conformance battery (schema/robustness/determinism) via scripts/es-remote-conformance.py",
+    )
+    cf.add_argument("--target", required=True, help="label for this target (matrix column)")
+    cf.add_argument("--host", help="target host (direct TCP mode)")
+    cf.add_argument("--port", type=int, help="target port (direct TCP mode)")
+    cf.add_argument("--adb-serial", help="adb device serial (adb mode; default: --serial)")
+    cf.add_argument("--schema", help="path to remote_api_schema.py, its dir, or api-schema.json")
+    cf.add_argument("--out", required=True, help="write structured JSON results here")
+    cf.add_argument("--markdown", required=True, help="write markdown matrix here")
+    cf.add_argument("--seen-repeat", type=int, default=50, help="determinism repetitions (default: 50)")
+    cf.set_defaults(func=cmd_conformance)
+
     return p
+
+
+def cmd_conformance(args: argparse.Namespace) -> int:
+    """Delegate to the sibling conformance runner (same directory)."""
+    import runpy
+
+    runner = Path(__file__).resolve().with_name("es-remote-conformance.py")
+    if not runner.is_file():
+        print(f"error: conformance runner not found: {runner}", file=sys.stderr)
+        return 2
+    argv = [
+        str(runner),
+        "--target", args.target,
+        "--key", args.key or str(default_key_path()),
+        "--out", args.out,
+        "--markdown", args.markdown,
+        "--seen-repeat", str(args.seen_repeat),
+        "--timeout", str(args.timeout),
+    ]
+    if args.host:
+        argv += ["--host", args.host]
+    if args.port is not None:
+        argv += ["--port", str(args.port)]
+    serial = args.adb_serial or args.serial
+    if serial:
+        argv += ["--adb-serial", serial]
+    if args.schema:
+        argv += ["--schema", args.schema]
+    if args.tailnet and not args.host:
+        host_port = args.tailnet.rsplit(":", 1)
+        if len(host_port) == 2 and host_port[1].isdigit():
+            argv += ["--host", host_port[0], "--port", host_port[1]]
+        else:
+            argv += ["--host", args.tailnet]
+    old_argv = sys.argv
+    try:
+        sys.argv = argv
+        try:
+            runpy.run_path(str(runner), run_name="__main__")
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+            return code
+        return 0
+    finally:
+        sys.argv = old_argv
 
 
 def main(argv: list[str] | None = None) -> int:
