@@ -3,7 +3,7 @@ package org.evensteven.phone.data
 import org.evensteven.phone.model.MediaRelayPolicy
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.SipTransport
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*

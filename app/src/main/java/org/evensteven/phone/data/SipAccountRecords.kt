@@ -7,7 +7,7 @@ import org.evensteven.phone.model.ProviderPreset
 import org.evensteven.phone.model.SipAccount
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.SipTransport
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 
 /** Keep untouched JSON rows intact, including fields newer clients may have written. */
 internal class SipAccountRecords private constructor(private val rows: List<JSONObject>) {

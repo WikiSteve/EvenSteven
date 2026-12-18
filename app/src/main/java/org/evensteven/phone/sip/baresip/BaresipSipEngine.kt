@@ -13,7 +13,7 @@ import org.evensteven.phone.model.SipTransport
 import org.evensteven.phone.routing.SipTarget
 import org.evensteven.phone.sip.EncryptionGuard
 import org.evensteven.phone.sip.MediaRelayGuard
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 import org.evensteven.phone.sip.SignalingRoute
 import org.evensteven.phone.sip.SipAudioDevicePolicy
 import org.evensteven.phone.sip.SipEngine

@@ -1,21 +1,8 @@
 package org.evensteven.phone.sip
 
 import org.evensteven.phone.model.SipAccount
+import org.evensteven.phone.model.SignalingProxyType
 import org.evensteven.phone.model.SipTransport
-
-/**
- * Required network (SOCKS5) signaling-proxy type for an account (issue #52).
- *
- * Pure descriptor vocabulary only: naming a type here does not dial anything.
- * [NONE] means no network proxy is required and any proxy fields are ignored.
- * [SOCKS5] means signaling must go through an authenticated SOCKS5 hop;
- * engines without a dialer must refuse the account, never dial direct.
- * UDP-associate is out of scope (signaling here is TCP/TLS).
- */
-enum class SignalingProxyType {
-    NONE,
-    SOCKS5,
-}
 
 /**
  * Resolved required signaling-proxy endpoint (issue #52, staging only).

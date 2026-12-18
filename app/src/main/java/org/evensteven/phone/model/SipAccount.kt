@@ -3,7 +3,7 @@ package org.evensteven.phone.model
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import org.evensteven.phone.R
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 import java.util.UUID
 
 val SipMediaEncryption.labelRes: Int

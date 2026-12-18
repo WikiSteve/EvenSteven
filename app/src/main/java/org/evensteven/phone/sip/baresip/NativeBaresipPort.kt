@@ -5,7 +5,7 @@ import org.evensteven.phone.model.AudioRoute
 import org.evensteven.phone.model.MediaRelayPolicy
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.SipTransport
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 
 /**
  * Bridge between [NativeBaresipPort] and a concrete libbaresip build.
