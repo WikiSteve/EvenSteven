@@ -68,6 +68,14 @@ public interface TailnetBridge {
     default void rebindSocksTurnRelays() {}
     default void setRelayEventListener(RelayEventListener listener) {}
     default String turnRelayStats() { return "{}"; }
+    /**
+     * #489 W5: opens/reuses the tsnet-only remote-control listener
+     * (tailnetPort) proxying to 127.0.0.1:{@code localPort}; optional
+     * WhoIs controller-tag ACL (fail-closed when requiredTag non-empty).
+     * Returns tailnetPort or -1. Default -1 for bridges without it.
+     */
+    default long ensureRemoteControlRelay(long localPort, long tailnetPort, String requiredTag) { return -1L; }
+    default void stopRemoteControlRelay() {}
     void rebindRelays();
     void stop();
     void logout();

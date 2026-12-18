@@ -69,6 +69,9 @@ internal class BundledTailnetBridge : TailnetBridge {
         })
     }
     override fun turnRelayStats(): String = Tsbridge.turnRelayStats().orEmpty().ifBlank { "{}" }
+    override fun ensureRemoteControlRelay(localPort: Long, tailnetPort: Long, requiredTag: String): Long =
+        Tsbridge.ensureRemoteControlRelay(localPort, tailnetPort, requiredTag)
+    override fun stopRemoteControlRelay() { Tsbridge.stopRemoteControlRelay() }
     override fun rebindRelays() { Tsbridge.rebindRelays() }
     override fun stop() { Tsbridge.stop() }
     override fun logout() { Tsbridge.logout() }

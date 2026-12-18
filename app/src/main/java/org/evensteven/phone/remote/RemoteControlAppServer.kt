@@ -1,6 +1,15 @@
 package org.evensteven.phone.remote
 
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import org.evensteven.phone.network.EmbeddedTailscaleManager
+import org.evensteven.phone.network.EmbeddedTailscaleState
 import org.evensteven.remotecontrol.Ed25519SignatureVerifier
 import org.evensteven.remotecontrol.RemoteControlAuditRingBuffer
 import org.evensteven.remotecontrol.RemoteControlEnvelopeGuard
@@ -54,27 +63,21 @@ object RemoteControlAppServer {
     @Volatile
     private var runningHooks: Hooks? = null
 
+    private var tailnetScope: CoroutineScope? = null
+    private var tailnetJob: Job? = null
+
     @Volatile
-    private var runningFilesDir: File? = null
+    private var tailnetRelayActive: Boolean = false
 
     val isRunning: Boolean get() = runningServer?.isRunning == true
-
-    /**
-     * Enabled state for service keep-alive predicates: the running hooks
-     * when the server is up, else the provisioning marker file.
-     */
-    fun isEnabledNow(): Boolean {
-        val hooks = runningHooks
-        if (hooks != null) return runCatching { hooks.isEnabled() }.getOrDefault(false)
-        val dir = runningFilesDir ?: return false
-        return RemoteControlKeyLoader.isEnabled(dir)
-    }
 
     @Synchronized
     fun start(
         filesDir: File,
         handler: RemoteControlRequestHandler,
         hooks: Hooks = RemoteControlFileHooks(filesDir),
+        tailnetManager: EmbeddedTailscaleManager? = null,
+        tailnetRequiredTag: () -> String = { "" },
     ): Boolean {
         if (runningServer?.isRunning == true) return true
 
@@ -118,12 +121,51 @@ object RemoteControlAppServer {
         if (started) {
             runningServer = server
             runningHooks = hooks
-            runningFilesDir = filesDir
             Log.i(TAG, "remote_server_start result=ok port=${server.boundPort}")
+            if (tailnetManager != null) startTailnetRelayWatch(tailnetManager, tailnetRequiredTag)
         } else {
             Log.w(TAG, "remote_server_start result=bind_failed")
         }
         return started
+    }
+
+    /**
+     * W5: while the embedded tailnet is RUNNING and remote control is
+     * enabled, keep the tsnet-only listener relaying DEVICE_PORT ->
+     * DEVICE_PORT. The Go bridge enforces the optional controller tag
+     * (WhoIs) and the Kotlin pipeline still enforces Ed25519 on every
+     * proxied request; peer audit attribution stays ADB_LOOPBACK in
+     * this proxy shape (documented MVP limitation).
+     */
+    private fun startTailnetRelayWatch(
+        manager: EmbeddedTailscaleManager,
+        requiredTag: () -> String,
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        tailnetScope = scope
+        tailnetJob = scope.launch {
+            manager.status.collectLatest { status ->
+                val enabled = runCatching { runningHooks?.isEnabled() }.getOrDefault(false)
+                if (status.state == EmbeddedTailscaleState.RUNNING && enabled) {
+                    if (!tailnetRelayActive) {
+                        val tag = runCatching { requiredTag() }.getOrDefault("")
+                        val port = manager.ensureRemoteControlRelay(
+                            localPort = DEVICE_PORT,
+                            tailnetPort = DEVICE_PORT,
+                            requiredTag = tag,
+                        )
+                        tailnetRelayActive = port != null
+                        if (port != null) Log.i(TAG, "remote_tailnet_relay result=ok port=$port")
+                    }
+                } else if (tailnetRelayActive &&
+                    status.state != EmbeddedTailscaleState.RUNNING
+                ) {
+                    manager.stopRemoteControlRelay()
+                    tailnetRelayActive = false
+                    Log.i(TAG, "remote_tailnet_relay result=stopped")
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -131,7 +173,11 @@ object RemoteControlAppServer {
         val server = runningServer ?: return
         runningServer = null
         runningHooks = null
-        runningFilesDir = null
+        tailnetJob?.cancel()
+        tailnetJob = null
+        tailnetScope?.cancel()
+        tailnetScope = null
+        tailnetRelayActive = false
         runCatching { server.stop() }
         Log.i(TAG, "remote_server_stop result=done")
     }

@@ -139,6 +139,7 @@ class SipForegroundService : Service() {
         RemoteControlAppServer.start(
             filesDir = applicationContext.filesDir,
             handler = RemoteControlStubHandler(),
+            tailnetManager = app.embeddedTailscaleManager,
         )
         scope.launch {
             app.sipAccountRepository.accounts.collectLatest { accounts ->
