@@ -1,5 +1,6 @@
 package org.evensteven.phone.sip
 
+import org.evensteven.phone.model.SignalingProxyType
 import org.evensteven.phone.model.SipAccount
 import org.evensteven.phone.model.SipTransport
 import org.junit.Assert.assertEquals

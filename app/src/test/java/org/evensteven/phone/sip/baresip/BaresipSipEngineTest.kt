@@ -10,7 +10,7 @@ import org.evensteven.phone.model.SipAccount
 import org.evensteven.phone.model.SipMediaEncryption
 import org.evensteven.phone.model.SipTransport
 import org.evensteven.phone.model.VoipMessageStatus
-import org.evensteven.phone.sip.SignalingProxyType
+import org.evensteven.phone.model.SignalingProxyType
 import org.evensteven.phone.sip.SipEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

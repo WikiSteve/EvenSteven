@@ -180,6 +180,17 @@ class CoreModelBoundary(unittest.TestCase):
         target.write_text(text.replace("    CUSTOM(\n", "    CUSTOM_REMOVED(\n", 1))
         self.assert_problem("ProviderPreset")
 
+    def test_resurrected_signaling_proxy_type_in_app_sip_fails(self):
+        # SignalingProxyType moved to :core-model out of app's sip package
+        # (SignalingRoute.kt); redeclaring it there must fail even though
+        # the model-package scan cannot see that directory.
+        p = self.root / "app/src/main/java/org/evensteven/phone/sip/SignalingRoute.kt"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(
+            "package org.evensteven.phone.sip\n\nenum class SignalingProxyType { NONE }\n"
+        )
+        self.assert_problem("app sip package")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -64,6 +64,9 @@ MOVED_TYPES = (
     "AudioRoute",
     "ProviderPreset",
     "MediaRelayPolicy",
+    # Moved out of app's sip package (SignalingRoute.kt), not the model
+    # package; the sip-package resurrection scan below covers its old home.
+    "SignalingProxyType",
 )
 
 # Entries stored by .name (SettingsRepository); order is part of the contract.
@@ -78,6 +81,8 @@ PERSISTED_ENUMS = {
         "ZADARMA", "SIPNET", "MANGO_OFFICE", "BRASTEL", "CUSTOM",
     ],
     "SipMediaEncryption": ["NONE", "SRTP", "DTLS", "ZRTP"],
+    # Stored by .name in SipAccountRecords (signalingProxyType field).
+    "SignalingProxyType": ["NONE", "SOCKS5"],
 }
 
 # Pinned with canonical inputs: Sim("abc","de","f",0), LegacySim("comp","id"),
@@ -206,6 +211,17 @@ def problems(root):
             out.append(f"core-model no longer declares {name}")
         if re.search(decl, app_text):
             out.append(f"moved type still declared in app: {name}")
+
+    # SignalingProxyType's former home is app's sip package, which the
+    # model-package scan above does not cover.
+    app_sip_dir = root / "app/src/main/java/org/evensteven/phone/sip"
+    if app_sip_dir.is_dir():
+        app_sip_text = "\n".join(
+            p.read_text(encoding="utf-8", errors="replace")
+            for p in sorted(app_sip_dir.rglob("*.kt"))
+        )
+        if re.search(r"(?m)^enum class SignalingProxyType\b", app_sip_text):
+            out.append("moved type still declared in app sip package: SignalingProxyType")
 
     calllineid = root / SRC / "org/evensteven/phone/model/CallLineId.kt"
     if not calllineid.is_file():
