@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.evensteven.phone.EvenStevenApp
 import org.evensteven.phone.R
+import org.evensteven.phone.remote.RemoteControlAppServer
+import org.evensteven.phone.remote.RemoteControlKeyLoader
+import org.evensteven.phone.remote.RemoteControlStubHandler
 import org.evensteven.phone.model.CallTransportType
 import org.evensteven.phone.model.RegistrationState
 import org.evensteven.phone.model.UnifiedCallInfo
@@ -129,6 +132,14 @@ class SipForegroundService : Service() {
         val app = EvenStevenApp.instance
         app.embeddedTailscaleManager.startIfEnabled()
         app.pushNotificationManager.startOrUpdate()
+        // #489 W1: loopback remote-control transport lives with this
+        // service. The per-request enabled gate + Ed25519 allowlist live
+        // in RemoteControlAppServer's hooks (W4 session manager swaps in
+        // there); handler is the W1 stub until W2/W3 dispatch lands.
+        RemoteControlAppServer.start(
+            filesDir = applicationContext.filesDir,
+            handler = RemoteControlStubHandler(),
+        )
         scope.launch {
             app.sipAccountRepository.accounts.collectLatest { accounts ->
                 // Pre-unlock CE reads can spuriously emit empty: never sync
@@ -146,7 +157,10 @@ class SipForegroundService : Service() {
                 // flow re-emits authoritative state.
                 val userUnlocked =
                     (getSystemService(Context.USER_SERVICE) as? UserManager)?.isUserUnlocked != false
-                if (userUnlocked && !tsEnabled && !directPushEnabled && accounts.none { it.enabled } &&
+                // #489: an enabled remote-control session also keeps the
+                // service (and its loopback transport) alive.
+                val remoteEnabled = RemoteControlAppServer.isEnabledNow()
+                if (userUnlocked && !tsEnabled && !directPushEnabled && !remoteEnabled && accounts.none { it.enabled } &&
                     app.callCoordinator.callState.value.primaryCall?.transportType != CallTransportType.SIP
                 ) {
                     stopSelf()
@@ -165,6 +179,7 @@ class SipForegroundService : Service() {
         val cfg = app.settingsRepository.current
         val shouldStayAlive = app.sipAccountRepository.getAccounts().any { it.enabled } ||
             cfg.embeddedTailscaleEnabled ||
+            RemoteControlKeyLoader.isEnabled(applicationContext.filesDir) ||
             (cfg.pushEnabled && cfg.pushMode == org.evensteven.phone.push.PushMode.DIRECT_NTFY)
         if (shouldStayAlive) {
             start(applicationContext)
@@ -177,6 +192,10 @@ class SipForegroundService : Service() {
         fgsRetryRunnable?.let { mainHandler.removeCallbacks(it) }
         fgsRetryRunnable = null
         if (activeInstance === this) activeInstance = null
+        // #489 B2 amendment: remote-control server stops BEFORE the
+        // embedded tailnet (below), so no tsnet-proxied connection can
+        // reach a live listener after the node goes down.
+        RemoteControlAppServer.stop()
         unregisterNetworkRecoveryCallback()
         releaseWifiLock()
         EvenStevenApp.instance.pushNotificationManager.stop()
