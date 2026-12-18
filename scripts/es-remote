@@ -1,0 +1,814 @@
+#!/usr/bin/env python3
+"""es-remote: host CLI for EvenSteven #489 remote control (rc-transport).
+
+Stdlib-only. Implements Ed25519 (RFC 8032) signing, canonical envelope
+encoding matching RemoteControlEnvelopeGuard.kt, and adb/tailnet transport.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import socket
+import struct
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Ed25519 (RFC 8032) pure-Python reference math. No third-party crypto.
+# ---------------------------------------------------------------------------
+
+_Q = 2 ** 255 - 19
+_L = 2 ** 252 + 27742317777372353535851937790883648493
+
+
+def _inv(x: int) -> int:
+    return pow(x, _Q - 2, _Q)
+
+
+_D = -121665 * _inv(121666) % _Q
+_I = pow(2, (_Q - 1) // 4, _Q)
+_BY = 4 * _inv(5) % _Q
+
+
+def _xrecover(y: int) -> int:
+    xx = (y * y - 1) * _inv(_D * y * y + 1) % _Q
+    x = pow(xx, (_Q + 3) // 8, _Q)
+    if (x * x - xx) % _Q != 0:
+        x = (x * _I) % _Q
+    if x % 2 != 0:
+        x = _Q - x
+    return x
+
+
+_B = [_xrecover(_BY) % _Q, _BY % _Q]
+
+
+def _edwards(P: list[int], Q: list[int]) -> list[int]:
+    x1, y1 = P
+    x2, y2 = Q
+    x1x2 = x1 * x2 % _Q
+    y1y2 = y1 * y2 % _Q
+    x1y2 = x1 * y2 % _Q
+    x2y1 = x2 * y1 % _Q
+    k = _D * x1x2 * y1y2 % _Q
+    x3 = (x1y2 + x2y1) * _inv(1 + k) % _Q
+    y3 = (y1y2 + x1x2) * _inv(1 - k) % _Q
+    return [x3, y3]
+
+
+def _scalarmult(P: list[int], e: int) -> list[int]:
+    if e == 0:
+        return [0, 1]
+    Q = _scalarmult(P, e // 2)
+    Q = _edwards(Q, Q)
+    if e & 1:
+        Q = _edwards(Q, P)
+    return Q
+
+
+def _encodeint(y: int) -> bytes:
+    bits = [(y >> i) & 1 for i in range(256)]
+    return bytes(sum(bits[i * 8 + j] << j for j in range(8)) for i in range(32))
+
+
+def _encodepoint(P: list[int]) -> bytes:
+    x, y = P
+    bits = [(y >> i) & 1 for i in range(255)] + [x & 1]
+    return bytes(sum(bits[i * 8 + j] << j for j in range(8)) for i in range(32))
+
+
+def _bit(h: bytes, i: int) -> int:
+    return (h[i // 8] >> (i % 8)) & 1
+
+
+def _decodeint(s: bytes) -> int:
+    return sum(2 ** i * _bit(s, i) for i in range(256))
+
+
+def _decodepoint(s: bytes) -> list[int]:
+    y = sum(2 ** i * _bit(s, i) for i in range(255))
+    x = _xrecover(y)
+    if x & 1 != _bit(s, 255):
+        x = _Q - x
+    P = [x, y]
+    xx, yy = P
+    if (-xx * xx + yy * yy - 1 - _D * xx * xx * yy * yy) % _Q != 0:
+        raise ValueError("point not on curve")
+    return P
+
+
+def _hint(m: bytes) -> int:
+    h = hashlib.sha512(m).digest()
+    return sum(2 ** i * _bit(h, i) for i in range(512))
+
+
+def _clamp_scalar(h_first32: bytes) -> int:
+    # RFC 8032: take first 32 bytes of SHA512(seed), clamp.
+    b = bytearray(h_first32)
+    b[0] &= 248
+    b[31] &= 127
+    b[31] |= 64
+    return _decodeint(bytes(b))
+
+
+def ed25519_public_from_seed(seed: bytes) -> bytes:
+    """Return 32-byte raw Ed25519 public key from 32-byte seed."""
+    if len(seed) != 32:
+        raise ValueError("seed must be 32 bytes")
+    h = hashlib.sha512(seed).digest()
+    a = _clamp_scalar(h[:32])
+    A = _scalarmult(_B, a)
+    return _encodepoint(A)
+
+
+def ed25519_sign(seed: bytes, msg: bytes) -> bytes:
+    """Sign msg with 32-byte seed, return 64-byte signature (R||S)."""
+    if len(seed) != 32:
+        raise ValueError("seed must be 32 bytes")
+    h = hashlib.sha512(seed).digest()
+    a = _clamp_scalar(h[:32])
+    prefix = h[32:]
+    A = _encodepoint(_scalarmult(_B, a))
+    r = _hint(prefix + msg) % _L
+    R = _encodepoint(_scalarmult(_B, r))
+    S = (r + _hint(R + A + msg) * a) % _L
+    return R + _encodeint(S)
+
+
+def ed25519_verify(sig: bytes, msg: bytes, pk: bytes) -> bool:
+    """Verify Ed25519 signature. Returns False on any malformed input."""
+    if len(sig) != 64 or len(pk) != 32:
+        return False
+    try:
+        R = _decodepoint(sig[:32])
+        A = _decodepoint(pk)
+    except Exception:
+        return False
+    S = _decodeint(sig[32:])
+    if S >= _L:
+        return False
+    h = _hint(sig[:32] + pk + msg)
+    # Verify: [S]B == R + [h]A
+    return _scalarmult(_B, S) == _edwards(R, _scalarmult(A, h))
+
+# ---------------------------------------------------------------------------
+# Canonical payload / envelope (must match RemoteControlEnvelopeGuard.kt)
+# ---------------------------------------------------------------------------
+
+# X.509 SubjectPublicKeyInfo DER prefix for Ed25519 (RFC 8410), followed by raw32
+_ED25519_X509_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
+
+# Envelope field order is fixed to match Kotlin.
+ENVELOPE_FIELD_ORDER = [
+    "v",
+    "requestId",
+    "timestampMs",
+    "nonce",
+    "keyId",
+    "action",
+    "targetNumber",
+    "payloadCanonicalJson",
+    "signatureBase64",
+]
+
+
+def canonical_signing_payload(
+    request_id: str,
+    timestamp_ms: int,
+    nonce: str,
+    key_id: str,
+    action: str,
+    target_number: str | None,
+    payload_canonical_json: str,
+) -> bytes:
+    """BE32(field-count=7) then per field BE32(len(utf8)) + utf8 bytes.
+
+    Exact match to RemoteControlEnvelope.canonicalSigningPayload() in Kotlin.
+    """
+    fields = [
+        request_id,
+        str(int(timestamp_ms)),
+        nonce,
+        key_id,
+        action,
+        target_number if target_number is not None else "",
+        payload_canonical_json,
+    ]
+    out = struct.pack(">I", len(fields))
+    for f in fields:
+        data = f.encode("utf-8")
+        out += struct.pack(">I", len(data)) + data
+    return out
+
+
+def canonical_json(obj: object) -> str:
+    """Compact JSON with sorted keys, separators (',',':'), ensure_ascii=False."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def b64url_nopad_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def b64url_nopad_decode(s: str) -> bytes:
+    # Add padding for stdlib decoder.
+    pad = (-len(s)) % 4
+    return base64.urlsafe_b64decode(s + ("=" * pad))
+
+
+def public_key_x509_der(raw32: bytes) -> bytes:
+    if len(raw32) != 32:
+        raise ValueError("raw public key must be 32 bytes")
+    return _ED25519_X509_DER_PREFIX + raw32
+
+
+def public_key_base64url(raw32: bytes) -> str:
+    """Provisioning form: base64url (no padding) of X509 DER SubjectPublicKeyInfo."""
+    return b64url_nopad_encode(public_key_x509_der(raw32))
+
+
+def raw_public_from_provisioning_b64url(s: str) -> bytes:
+    """Decode provisioning form and extract raw 32-byte key. Validates prefix."""
+    der = b64url_nopad_decode(s)
+    if not der.startswith(_ED25519_X509_DER_PREFIX) or len(der) != len(_ED25519_X509_DER_PREFIX) + 32:
+        raise ValueError("invalid Ed25519 X509 SubjectPublicKeyInfo key")
+    return der[len(_ED25519_X509_DER_PREFIX):]
+
+# ---------------------------------------------------------------------------
+# Envelope construction / framing
+# ---------------------------------------------------------------------------
+
+
+def build_envelope(
+    *,
+    request_id: str,
+    timestamp_ms: int,
+    nonce: str,
+    key_id: str,
+    action: str,
+    target_number: str | None,
+    payload_obj: object,
+    seed: bytes,
+) -> dict:
+    """Build a signed envelope dict with the exact wire field order."""
+    payload_canonical_json = canonical_json(payload_obj)
+    payload = canonical_signing_payload(
+        request_id=request_id,
+        timestamp_ms=timestamp_ms,
+        nonce=nonce,
+        key_id=key_id,
+        action=action,
+        target_number=target_number,
+        payload_canonical_json=payload_canonical_json,
+    )
+    sig = ed25519_sign(seed, payload)
+    sig_b64 = base64.b64encode(sig).decode("ascii")  # standard base64 WITH padding
+    # Flat, compact, fixed key order.
+    return {
+        "v": 1,
+        "requestId": request_id,
+        "timestampMs": int(timestamp_ms),
+        "nonce": nonce,
+        "keyId": key_id,
+        "action": action,
+        "targetNumber": target_number,
+        "payloadCanonicalJson": payload_canonical_json,
+        "signatureBase64": sig_b64,
+    }
+
+
+def encode_frame(envelope: dict) -> bytes:
+    """BE32 length + UTF-8 JSON bytes. JSON is compact (no spaces)."""
+    body = json.dumps(envelope, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return struct.pack(">I", len(body)) + body
+
+
+def read_exact(sock: socket.socket, n: int, timeout: float | None = None) -> bytes:
+    """Read exactly n bytes or raise IOError."""
+    if timeout is not None:
+        sock.settimeout(timeout)
+    chunks: list[bytes] = []
+    remaining = n
+    while remaining > 0:
+        chunk = sock.recv(remaining)
+        if not chunk:
+            raise IOError(f"connection closed while reading ({n - remaining}/{n} bytes)")
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def read_frame(sock: socket.socket, timeout: float | None = None, max_len: int = 4 * 1024 * 1024) -> dict:
+    """Read a length-prefixed JSON frame. Rejects len > max_len."""
+    header = read_exact(sock, 4, timeout=timeout)
+    (length,) = struct.unpack(">I", header)
+    if length > max_len:
+        raise IOError(f"response frame too large: {length} bytes (max {max_len})")
+    body = read_exact(sock, length, timeout=timeout)
+    try:
+        return json.loads(body.decode("utf-8"))
+    except Exception as e:
+        raise IOError(f"malformed response JSON: {e}") from e
+
+# ---------------------------------------------------------------------------
+# Transport
+# ---------------------------------------------------------------------------
+
+
+def _adb_cmd(serial: str | None) -> list[str]:
+    cmd = ["adb"]
+    if serial:
+        cmd += ["-s", serial]
+    return cmd
+
+
+def adb_forward(serial: str | None, device_port: int) -> tuple[str, int, str]:
+    """Run `adb forward tcp:0 tcp:<device-port>`. Returns (host, port, forward_spec)."""
+    cmd = _adb_cmd(serial) + ["forward", "tcp:0", f"tcp:{int(device_port)}"]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        msg = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"adb forward failed (exit {proc.returncode}): {msg}")
+    port_str = (proc.stdout or "").strip()
+    try:
+        port = int(port_str)
+    except ValueError as e:
+        raise RuntimeError(f"adb forward returned unexpected port: {port_str!r}") from e
+    return ("127.0.0.1", port, f"tcp:{port}")
+
+
+def adb_forward_remove(serial: str | None, forward_spec: str) -> None:
+    cmd = _adb_cmd(serial) + ["forward", "--remove", forward_spec]
+    subprocess.run(cmd, capture_output=True, text=True)
+
+
+def parse_tailnet_target(target: str, default_port: int) -> tuple[str, int]:
+    # Accept HOST or HOST:PORT. IPv6 not expected but handle [::1]:port minimally.
+    if target.startswith("["):
+        # [host]:port
+        if "]:" in target:
+            host, port_s = target.rsplit("]:", 1)
+            return (host[1:], int(port_s))
+        if target.endswith("]"):
+            return (target[1:-1], default_port)
+    # If there's exactly one colon and suffix is numeric, treat as host:port.
+    if ":" in target:
+        host, port_s = target.rsplit(":", 1)
+        if port_s.isdigit():
+            return (host, int(port_s))
+    return (target, default_port)
+
+
+def send_request(
+    *,
+    serial: str | None,
+    device_port: int,
+    tailnet: str | None,
+    timeout: float,
+    envelope: dict,
+) -> dict:
+    """Send envelope frame and read response frame. Handles transport lifecycle."""
+    frame = encode_frame(envelope)
+    forward_spec = None
+    sock = None
+    try:
+        if tailnet:
+            host, port = parse_tailnet_target(tailnet, device_port)
+        else:
+            host, port, forward_spec = adb_forward(serial, device_port)
+        sock = socket.create_connection((host, port), timeout=timeout)
+        sock.settimeout(timeout)
+        sock.sendall(frame)
+        resp = read_frame(sock, timeout=timeout)
+        return resp
+    except socket.timeout as e:
+        raise RuntimeError(f"timeout after {timeout}s talking to {host}:{port}") from e
+    except ConnectionRefusedError as e:
+        hint = "" if tailnet else " (is the on-device server running? adb forward target tcp:%d)" % device_port
+        raise RuntimeError(f"connection refused to {host}:{port}{hint}") from e
+    except OSError as e:
+        hint = "" if tailnet else " (adb-forward transport; check device/serial and server)"
+        raise RuntimeError(f"transport error: {e}{hint}") from e
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+        if forward_spec is not None:
+            try:
+                adb_forward_remove(serial, forward_spec)
+            except Exception:
+                pass
+
+# ---------------------------------------------------------------------------
+# Key management
+# ---------------------------------------------------------------------------
+
+DEFAULT_DEVICE_PORT = 8477
+DEFAULT_TIMEOUT = 15.0
+
+
+def default_key_path() -> Path:
+    env = os.environ.get("ES_REMOTE_KEY")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".config" / "es-remote" / "key.json"
+
+
+def load_key(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RuntimeError(f"key file not found: {path} (run 'keygen' first)")
+    except Exception as e:
+        raise RuntimeError(f"failed to read key file {path}: {e}") from e
+    for field in ("keyId", "seedHex", "publicKeyBase64Url"):
+        if field not in data or not isinstance(data[field], str) or not data[field]:
+            raise RuntimeError(f"key file missing field: {field}")
+    return data
+
+
+def load_seed(key: dict) -> bytes:
+    try:
+        seed = bytes.fromhex(key["seedHex"])
+    except Exception as e:
+        raise RuntimeError("key file seedHex is not valid hex") from e
+    if len(seed) != 32:
+        raise RuntimeError("key file seedHex must decode to 32 bytes")
+    # Validate public key matches seed (catches corruption).
+    derived_pub = public_key_base64url(ed25519_public_from_seed(seed))
+    if derived_pub != key["publicKeyBase64Url"]:
+        raise RuntimeError("key file publicKeyBase64Url does not match seed")
+    return seed
+
+
+def _default_key_id() -> str:
+    # Deterministic-ish default: hostname-user. Avoid leaking extra info.
+    host = socket.gethostname() or "host"
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+    # sanitize to safe chars
+    safe = []
+    for c in f"{host}-{user}":
+        if c.isalnum() or c in ".-_":
+            safe.append(c)
+        else:
+            safe.append("-")
+    return "".join(safe)[:64] or "lab-controller"
+
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out).expanduser() if args.out else default_key_path().parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "key.json"
+    if out_path.exists() and not args.force:
+        print(f"error: {out_path} exists (use --force to overwrite)", file=sys.stderr)
+        return 2
+
+    if args.seed_hex:
+        try:
+            seed = bytes.fromhex(args.seed_hex)
+        except Exception:
+            print("error: --seed-hex must be hex", file=sys.stderr)
+            return 2
+        if len(seed) != 32:
+            print("error: --seed-hex must decode to 32 bytes", file=sys.stderr)
+            return 2
+    else:
+        seed = os.urandom(32)
+
+    key_id = args.key_id or _default_key_id()
+    label = args.label or key_id
+    raw_pub = ed25519_public_from_seed(seed)
+    pub_b64url = public_key_base64url(raw_pub)
+
+    key_obj = {
+        "keyId": key_id,
+        "label": label,
+        "seedHex": seed.hex(),
+        "publicKeyBase64Url": pub_b64url,
+    }
+
+    # Write atomically-ish with restrictive permissions.
+    tmp = out_path.with_suffix(".json.tmp")
+    data = json.dumps(key_obj, indent=2, sort_keys=True) + "\n"
+    # Create with 0600.
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except Exception:
+            pass
+        raise
+    os.replace(str(tmp), str(out_path))
+    os.chmod(str(out_path), 0o600)
+
+    authorized_entry = {
+        "keyId": key_id,
+        "label": label,
+        "publicKeyBase64Url": pub_b64url,
+    }
+    # NEVER print seed.
+    print(f"keyId: {key_id}")
+    print(f"publicKeyBase64Url: {pub_b64url}")
+    print(f"wrote: {out_path}")
+    print("authorized_keys.json entry:")
+    print(json.dumps(authorized_entry, indent=2, sort_keys=True))
+    return 0
+
+# ---------------------------------------------------------------------------
+# Pair / provisioning (debug builds via run-as)
+# ---------------------------------------------------------------------------
+
+REMOTE_CONTROL_DIR = "files/remote-control"
+AUTHORIZED_KEYS_NAME = "authorized_keys.json"
+ENABLED_NAME = "enabled"
+DEVICE_TMP_AUTH = "/data/local/tmp/es-authorized_keys.json"
+PACKAGE = "org.evensteven.phone"
+
+
+def _run(cmd: list[str], *, label: str) -> subprocess.CompletedProcess:
+    print(f"+ {' '.join(cmd)}")
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        raise RuntimeError(f"{label} failed (exit {proc.returncode})")
+    return proc
+
+
+def cmd_pair(args: argparse.Namespace) -> int:
+    key = load_key(Path(args.key).expanduser() if args.key else default_key_path())
+    # Only public parts used.
+    key_id = key["keyId"]
+    label = key.get("label") or key_id
+    pub = key["publicKeyBase64Url"]
+    # Validate it decodes.
+    raw_public_from_provisioning_b64url(pub)
+
+    authorized = {
+        "keys": [
+            {
+                "keyId": key_id,
+                "label": label,
+                "publicKeyBase64Url": pub,
+            }
+        ]
+    }
+    # Write temp local file for adb push.
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as tf:
+        json.dump(authorized, tf, indent=2, sort_keys=True)
+        tf.write("\n")
+        local_tmp = tf.name
+    try:
+        serial_args = _adb_cmd(args.serial)
+        _run(serial_args + ["push", local_tmp, DEVICE_TMP_AUTH], label="adb push authorized_keys.json")
+        # run-as is available only on debuggable builds.
+        # Use a single fixed shell command; no user-controlled interpolation.
+        # NOTE: quoting is safe here because all interpolated values are constants.
+        inner = (
+            f"mkdir -p {REMOTE_CONTROL_DIR} && "
+            f"cp {DEVICE_TMP_AUTH} {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME} && "
+            f"touch {REMOTE_CONTROL_DIR}/{ENABLED_NAME}"
+        )
+        shell_cmd = f"run-as {PACKAGE} sh -c '{inner}'"
+        _run(serial_args + ["shell", shell_cmd], label="adb shell run-as provision")
+        print("pair: ok (authorized_keys.json provisioned, enabled touched)")
+        print("note: run-as works only on debuggable builds; release builds need a different provisioning path.")
+        return 0
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        try:
+            os.unlink(local_tmp)
+        except Exception:
+            pass
+
+# ---------------------------------------------------------------------------
+# Request helpers / CLI commands
+# ---------------------------------------------------------------------------
+
+
+def _new_request_ids() -> tuple[str, str, int]:
+    return (uuid.uuid4().hex, uuid.uuid4().hex, int(time.time() * 1000))
+
+
+def _print_result(obj: object) -> None:
+    print(json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def _do_request(args: argparse.Namespace, *, action: str, target_number: str | None, payload_obj: object) -> int:
+    key_path = Path(args.key).expanduser() if args.key else default_key_path()
+    try:
+        key = load_key(key_path)
+        seed = load_seed(key)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+    request_id, nonce, ts = _new_request_ids()
+    envelope = build_envelope(
+        request_id=request_id,
+        timestamp_ms=ts,
+        nonce=nonce,
+        key_id=key["keyId"],
+        action=action,
+        target_number=target_number,
+        payload_obj=payload_obj,
+        seed=seed,
+    )
+
+    try:
+        resp = send_request(
+            serial=args.serial,
+            device_port=args.device_port,
+            tailnet=args.tailnet,
+            timeout=float(args.timeout),
+            envelope=envelope,
+        )
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"error: unexpected transport failure: {e}", file=sys.stderr)
+        return 1
+
+    # Never print signature/nonce/seed. The response contains no secrets by contract.
+    if not isinstance(resp, dict):
+        print("error: malformed response (not a JSON object)", file=sys.stderr)
+        return 1
+
+    # Wire response is PR #502 wireResponse: {"v":1,"requestId":...,
+    # "result":...} or {"v":1,"requestId":...,"error":{code,message}}.
+    if "v" in resp or "requestId" in resp:
+        if "result" in resp:
+            _print_result(resp["result"])
+            return 0
+        err = resp.get("error")
+        if isinstance(err, dict):
+            print(json.dumps(err, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+            return 1
+        print("error: malformed response (neither result nor error)", file=sys.stderr)
+        return 1
+
+    # Legacy tolerance for {"ok":bool} fakes in tests/tools.
+    ok = resp.get("ok")
+    if ok is True:
+        if "result" in resp:
+            _print_result(resp["result"])
+        else:
+            _print_result(resp)
+        return 0
+    if ok is False:
+        err = resp.get("error")
+        if err is not None:
+            print(json.dumps(err, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+        else:
+            print(json.dumps(resp, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+    print("error: malformed response (missing result/error)", file=sys.stderr)
+    return 1
+
+
+def cmd_ping(args: argparse.Namespace) -> int:
+    # Schema actionName enum has no "ping"; session.status is its liveness form.
+    return _do_request(args, action="session.status", target_number=None, payload_obj={})
+
+
+def cmd_seen(args: argparse.Namespace) -> int:
+    return _do_request(args, action="seen.get", target_number=None, payload_obj={})
+
+
+def cmd_act(args: argparse.Namespace) -> int:
+    ref = args.ref
+    op = args.op
+    if op == "tap":
+        action = "action.tap"
+        payload = {"op": "tap", "ref": ref}
+    elif op == "text":
+        if args.value is None:
+            print("error: act text requires VALUE", file=sys.stderr)
+            return 2
+        action = "action.text"
+        payload = {"op": "text_input", "ref": ref, "value": args.value}
+    elif op == "key":
+        if args.value is None:
+            print("error: act key requires KEYNAME", file=sys.stderr)
+            return 2
+        action = "action.key"
+        payload = {"op": "key", "keyCode": args.value}
+    else:
+        print(f"error: unknown act op: {op}", file=sys.stderr)
+        return 2
+    return _do_request(args, action=action, target_number=None, payload_obj=payload)
+
+
+def cmd_dial(args: argparse.Namespace) -> int:
+    number = args.number
+    # Client does NOT block emergency numbers; server is the blocker (per task).
+    return _do_request(args, action="dial", target_number=number, payload_obj={"number": number})
+
+
+def cmd_raw(args: argparse.Namespace) -> int:
+    raw_payload = args.payload
+    if raw_payload is None:
+        payload_obj = {}
+    else:
+        try:
+            payload_obj = json.loads(raw_payload)
+        except Exception as e:
+            print(f"error: --payload is not valid JSON: {e}", file=sys.stderr)
+            return 2
+    # Canonicalize by re-dump sorted (and we also canonicalize again on build).
+    # Ensure it's JSON-serializable and stable.
+    try:
+        canonical_json(payload_obj)
+    except Exception as e:
+        print(f"error: payload not JSON-canonicalizable: {e}", file=sys.stderr)
+        return 2
+    return _do_request(args, action=args.action, target_number=args.target, payload_obj=payload_obj)
+
+# ---------------------------------------------------------------------------
+# Argument parser / main
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="es-remote",
+        description="Host CLI for EvenSteven #489 remote control (signed envelope over adb/tailnet).",
+    )
+    p.add_argument("--serial", "-s", help="adb serial (passed as adb -s)")
+    p.add_argument("--key", help="Path to key.json (default: $ES_REMOTE_KEY or ~/.config/es-remote/key.json)")
+    p.add_argument("--device-port", type=int, default=DEFAULT_DEVICE_PORT, help=f"Device TCP port (default: {DEFAULT_DEVICE_PORT})")
+    p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help=f"Timeout seconds (default: {DEFAULT_TIMEOUT})")
+    p.add_argument("--tailnet", help="Connect directly to HOST[:PORT] instead of adb forward")
+
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    kg = sub.add_parser("keygen", help="Generate Ed25519 keypair and write key.json")
+    kg.add_argument("--out", help="Output directory (default: key.json directory)")
+    kg.add_argument("--key-id", help="Key ID (default: hostname-user)")
+    kg.add_argument("--label", help="Human label (default: key-id)")
+    kg.add_argument("--seed-hex", help="32-byte seed as hex (TESTING ONLY; default: os.urandom)")
+    kg.add_argument("--force", action="store_true", help="Overwrite existing key.json")
+    kg.set_defaults(func=cmd_keygen)
+
+    pr = sub.add_parser("pair", help="Push authorized_keys.json to device via adb run-as (debug builds)")
+    pr.add_argument("--label", help="(ignored; label comes from key.json)")
+    pr.set_defaults(func=cmd_pair)
+
+    pi = sub.add_parser("ping", help="Send ping action")
+    pi.set_defaults(func=cmd_ping)
+
+    se = sub.add_parser("seen", help="Send seen action and print result JSON")
+    se.set_defaults(func=cmd_seen)
+
+    ac = sub.add_parser("act", help="Send act action (tap/text/key)")
+    ac.add_argument("ref", help="Target ref")
+    ac.add_argument("op", choices=["tap", "text", "key"], help="Operation")
+    ac.add_argument("value", nargs="?", help="VALUE for text, KEYNAME for key")
+    ac.set_defaults(func=cmd_act)
+
+    di = sub.add_parser("dial", help="Send dial action (server blocks emergency numbers)")
+    di.add_argument("number", help="Number to dial")
+    di.set_defaults(func=cmd_dial)
+
+    ra = sub.add_parser("raw", help="Send raw action with optional JSON payload")
+    ra.add_argument("action", help="Action name")
+    ra.add_argument("--payload", help="JSON payload object (default: {})")
+    ra.add_argument("--target", help="targetNumber (default: null)")
+    ra.set_defaults(func=cmd_raw)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        print("error: interrupted", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
