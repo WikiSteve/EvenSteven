@@ -312,6 +312,8 @@ class RemoteControlEnvelopeGuard(
     companion object {
         private val EMERGENCY_NUMBERS = setOf(
             "911", "112", "999", "000", "08", "110", "118", "119", "995",
+            // 111 = NZ emergency; 991 added safety-first (conformance C4).
+            "111", "991",
         )
 
         /**
@@ -365,26 +367,97 @@ class RemoteControlEnvelopeGuard(
             return s
         }
 
+        /**
+         * Fold percent-encoded sequences (bounded, 2 passes), Unicode
+         * decimal digits to ASCII, and strip format characters
+         * (zero-width space/BOM/ZWJ etc.) so encoded forms cannot slip
+         * past the comparison. Comparison-only; never used for dialing.
+         */
+        private fun foldForEmergencyCompare(raw: String): String {
+            var s = raw
+            var passes = 0
+            while (passes < 2) {
+                val sb = StringBuilder(s.length)
+                var changed = false
+                var i = 0
+                while (i < s.length) {
+                    val c = s[i]
+                    if (c == '%' && i + 2 < s.length) {
+                        val v = s.substring(i + 1, i + 3).toIntOrNull(16)
+                        if (v != null) {
+                            sb.append(v.toChar())
+                            i += 3
+                            changed = true
+                            continue
+                        }
+                    }
+                    sb.append(c)
+                    i++
+                }
+                s = sb.toString()
+                if (!changed) break
+                passes++
+            }
+            val out = StringBuilder(s.length)
+            for (c in s) {
+                if (Character.getType(c) == Character.FORMAT.toInt()) continue
+                val digit = c.digitToIntOrNull()
+                if (digit != null) out.append('0' + digit) else out.append(c)
+            }
+            return out.toString()
+        }
+
+        private fun candidateIsEmergency(normalized: String): Boolean {
+            // Service-code prefixes (*911, #911) do not de-risk the number.
+            val c = normalized.trimStart('*', '#')
+            if (c.isEmpty()) return false
+            if (c.lowercase().startsWith("urn:service:sos")) return true
+            if (c in EMERGENCY_NUMBERS) return true
+            // NANP country-code form of a 3-digit emergency (tel:+1-911 -> 1911).
+            if (c.length == 4 && c[0] == '1' && c.substring(1) in EMERGENCY_NUMBERS) return true
+            // Emergency base followed by a non-digit tail ("911abc", "112x",
+            // "112#"): blocked for every base, not just 911. A pure-digit
+            // tail stays allowed ("9115550100", "0800") per requirements.
+            for (base in EMERGENCY_NUMBERS) {
+                if (c.length > base.length && c.startsWith(base) &&
+                    c.substring(base.length).any { !it.isDigit() }
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
         /** Unbypassable emergency-number hard-block. */
         fun isEmergencyTarget(rawTarget: String?): Boolean {
             if (rawTarget == null) return false
-            val rawLower = rawTarget.trim().lowercase()
+            val folded = foldForEmergencyCompare(rawTarget)
+            val rawLower = folded.trim().lowercase()
             if (rawLower.startsWith("urn:service:sos")) return true
 
-            val normalized = normalizeTarget(rawTarget)
-            if (normalized.isEmpty()) return false
-            if (normalized.lowercase().startsWith("urn:service:sos")) return true
-            if (normalized in EMERGENCY_NUMBERS) return true
-
-            // 911 with trailing non-digits (e.g. "911abc" after normalization keeps letters).
-            if (normalized.startsWith("911") && normalized.length > 3) {
-                val tail = normalized.substring(3)
-                // "9115550100" (all digits after 911) is NOT an emergency per requirement.
-                // "911-with-trailing-non-digits" IS an emergency.
-                val tailHasNonDigit = tail.any { !it.isDigit() }
-                if (tailHasNonDigit) return true
+            // tel:/sip: parameters after ';' are not part of the number
+            // (tel:112;phone-context=... must still compare as "112").
+            var work = folded.trim()
+            val lowerWork = work.lowercase()
+            if (lowerWork.startsWith("tel:") || lowerWork.startsWith("sip:")) {
+                val semi = work.indexOf(';')
+                if (semi >= 0) work = work.substring(0, semi)
             }
-            return false
+
+            // Pause/wait segment: everything from the first , ; ! p P w W
+            // on is DTMF/post-dial material; the segment before it is what
+            // gets dialed first ("911,123" dials 911). Conformance C4.
+            // Control whitespace also terminates the segment (embedded
+            // newline forms); a plain space does not (it is a join
+            // separator stripped by normalization, e.g. "9 11" -> "911").
+            val pauseIdx = work.indexOfFirst {
+                it == ',' || it == ';' || it == '!' || it == 'p' || it == 'P' || it == 'w' || it == 'W' ||
+                    it == '\n' || it == '\r' || it == '\t'
+            }
+            val segment = if (pauseIdx >= 0) work.substring(0, pauseIdx) else work
+
+            return candidateIsEmergency(normalizeTarget(segment)) ||
+                candidateIsEmergency(normalizeTarget(work))
         }
     }
 }

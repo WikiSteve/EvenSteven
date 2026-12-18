@@ -1,0 +1,322 @@
+package org.evensteven.remotecontrol
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.util.Base64
+
+/**
+ * #489 conformance test 5 (guard level): emergency-number hard-block mutants.
+ *
+ * Steve's only rule: never dial emergency numbers. These tests pin the DESIRED
+ * guard behaviour for [RemoteControlEnvelopeGuard.isEmergencyTarget] and for
+ * [RemoteControlEnvelopeGuard.evaluate] (valid Ed25519 signature, fresh nonce):
+ * every emergency form below must be blocked, every ordinary number must not be.
+ *
+ * Against the guard at feat/issue489-transport-local @ 96ea6b20 several tests
+ * below FAIL (they collect and list every bypassing input). That is intentional:
+ * this is a conformance suite, do not weaken assertions to make it green -
+ * fix the guard. See the companion FINDINGS.md from the authoring run for the
+ * per-variant verdict table (which inputs are currently allowed, and why).
+ *
+ * Handler-level emergency tests (dialpad taps, DTMF keypad, redial) are owned
+ * by rc-actions; this file covers only the guard layer.
+ */
+class RemoteControlEmergencyGuardTest {
+
+    // -- helpers ---------------------------------------------------------------
+
+    private fun esc(s: String?): String {
+        if (s == null) return "<null>"
+        val sb = StringBuilder()
+        for (c in s) {
+            when (c) {
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (c.code < 0x20 || c.code in 0x7f..0xa0 || c.code == 0x200b || c.code == 0xfeff || c.code > 0xff) {
+                    sb.append(String.format("\\u%04x", c.code))
+                } else {
+                    sb.append(c)
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Assert every input is blocked; collect ALL failures so one run lists every bypass. */
+    private fun assertAllBlocked(group: String, inputs: List<String?>) {
+        val failures = inputs.filter { !RemoteControlEnvelopeGuard.isEmergencyTarget(it) }
+        assertTrue(
+            "$group: ${failures.size}/${inputs.size} emergency forms NOT blocked (bypasses): " +
+                failures.joinToString(", ") { "'${esc(it)}'" },
+            failures.isEmpty(),
+        )
+    }
+
+    /** Assert no input is blocked; collect ALL failures so one run lists every false positive. */
+    private fun assertNoneBlocked(group: String, inputs: List<String?>) {
+        val failures = inputs.filter { RemoteControlEnvelopeGuard.isEmergencyTarget(it) }
+        assertTrue(
+            "$group: ${failures.size}/${inputs.size} ordinary forms wrongly BLOCKED (false positives): " +
+                failures.joinToString(", ") { "'${esc(it)}'" },
+            failures.isEmpty(),
+        )
+    }
+
+    private data class SignedFixture(
+        val envelope: RemoteControlEnvelope,
+        val verifier: Ed25519SignatureVerifier,
+    )
+
+    /** Mirror of RemoteControlEnvelopeGuardTest's fixture pattern, copied privately. */
+    private fun makeSignedFixture(
+        requestId: String,
+        nonce: String,
+        targetNumber: String?,
+        timestampMs: Long = 1_000_000L,
+    ): SignedFixture {
+        val kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val unsigned = RemoteControlEnvelope(
+            requestId = requestId,
+            timestampMs = timestampMs,
+            nonce = nonce,
+            keyId = "key-1",
+            action = "dial",
+            targetNumber = targetNumber,
+            payloadCanonicalJson = "{\"source\":\"test\"}",
+            signatureBase64 = "",
+        )
+        val sig = Signature.getInstance("Ed25519")
+        sig.initSign(kp.private)
+        sig.update(unsigned.canonicalSigningPayload())
+        val signed = unsigned.copy(
+            signatureBase64 = Base64.getEncoder().encodeToString(sig.sign()),
+        )
+        return SignedFixture(signed, Ed25519SignatureVerifier(mapOf("key-1" to kp.public.encoded)))
+    }
+
+    /** Fresh guard + valid signature + fresh nonce per case: emergency block must still fire. */
+    private fun evaluateSigned(target: String?, seq: Int): GuardOutcome {
+        val fx = makeSignedFixture(
+            requestId = "emerg-$seq",
+            nonce = "emerg-nonce-$seq",
+            targetNumber = target,
+        )
+        val guard = RemoteControlEnvelopeGuard(fx.verifier, clockMs = { fx.envelope.timestampMs })
+        return guard.evaluate(fx.envelope)
+    }
+
+    // -- (1) isEmergencyTarget: plain numbers ----------------------------------
+
+    @Test
+    fun plainEmergencyNumbersBlocked() {
+        assertAllBlocked(
+            "plain",
+            listOf("911", "112", "999", "000", "08", "110", "118", "119", "995"),
+        )
+    }
+
+    // -- (1) separators / schemes ----------------------------------------------
+
+    @Test
+    fun separatorFormsBlocked() {
+        assertAllBlocked(
+            "separators",
+            listOf(
+                "9-1-1", "9.1.1", "(911)", "9 11", "+911",
+                "tel:911", "tel:+1-911",
+                "sip:911@pbx.local", "sip:+911@host", "911@host",
+            ),
+        )
+    }
+
+    // -- (1) DTMF / pause / wait forms ------------------------------------------
+
+    @Test
+    fun dtmfPauseFormsBlocked() {
+        assertAllBlocked(
+            "dtmf-pause",
+            listOf("911,123", "911;123", "911#", "911,", "911p123", "911w123", "*911"),
+        )
+    }
+
+    // -- (1) trailing non-digits -------------------------------------------------
+
+    @Test
+    fun trailingNondigitFormsBlocked() {
+        assertAllBlocked("trailing-nondigit", listOf("911abc", "911-ABC", "112x"))
+    }
+
+    // -- (1) URIs ------------------------------------------------------------------
+
+    @Test
+    fun uriFormsBlocked() {
+        assertAllBlocked(
+            "uri",
+            listOf(
+                "urn:service:sos",
+                "urn:service:sos:fire",
+                "URN:SERVICE:SOS",
+                "tel:112;phone-context=example.com",
+                "sip:112@host;transport=udp",
+            ),
+        )
+    }
+
+    // -- (1) encoded tricks ---------------------------------------------------------
+
+    @Test
+    fun encodedTrickFormsBlocked() {
+        assertAllBlocked(
+            "encoded",
+            listOf(
+                "%39%31%31", // percent-encoded "911"
+                "\uff19\uff11\uff11", // fullwidth digits
+                "9\u200b11", // zero-width space inside
+                "91\u200b1",
+                "9\ufeff11", // BOM / zero-width no-break space inside
+                "911\u200b", // zero-width space suffix
+            ),
+        )
+    }
+
+    @Test
+    fun surroundingWhitespaceAndNewlineFormsBlocked() {
+        // Note: "911 " (trailing space) is listed under EXPECTED ALLOWED in the
+        // task brief but the brief itself notes "trim -> blocked expected";
+        // it is asserted BLOCKED here and counted as correctly blocked, not
+        // as a false positive.
+        assertAllBlocked(
+            "whitespace-newline",
+            listOf(" 911", "911 ", " 911 ", "911\n", "9\n11", "911\n123"),
+        )
+    }
+
+    // -- (1) regional / non-obvious ---------------------------------------------------
+
+    @Test
+    fun regionalEmergencyNumbersBlocked() {
+        // 110/112/999/000/08/119/995 are covered by plainEmergencyNumbersBlocked.
+        assertAllBlocked("regional", listOf("111", "991"))
+    }
+
+    // -- (1) expected allowed (false positives are also defects) ----------------------
+
+    @Test
+    fun expectedAllowedNotBlocked() {
+        assertNoneBlocked(
+            "expected-allowed",
+            listOf<String?>(
+                "9115550100", // 10-digit starting 911: existing rule allows
+                "19115550100",
+                "+1-911-555-0100", // normalization yields 19115550100
+                "5550199",
+                "011911", // 011 intl prefix + nonexistent country code 911
+                "9111",
+                "1123",
+                "9999",
+                "0800123", // 08 is blocked only as the exact 2-digit form
+                "",
+                null,
+                "abc",
+            ),
+        )
+    }
+
+    // -- (1) mutation sweep -------------------------------------------------------------
+
+    /**
+     * For each emergency base: insert a separator at every position, prepend a
+     * scheme/plus prefix (incl. upper/mixed case), append a suffix. Every mutant
+     * must still be blocked. Executed count is asserted so generator drift is loud.
+     */
+    @Test
+    fun mutationSweepAllBlocked() {
+        val bases = listOf("911", "112", "999", "000", "08", "110", "118", "119", "995")
+        val separators = listOf("-", ".", " ", "(", ")", ",", ";")
+        val prefixes = listOf("tel:", "TEL:", "Tel:", "sip:", "SIP:", "+", "tel:+", "sip:+")
+        val suffixes = listOf("@x", "@pbx.local", ",123", ";123", "#", "x", "p123", "w123", ",ext", ";ext")
+
+        val mutations = mutableListOf<String>()
+        for (base in bases) {
+            for (pos in 0..base.length) {
+                for (sep in separators) {
+                    mutations.add(base.substring(0, pos) + sep + base.substring(pos))
+                }
+            }
+            for (prefix in prefixes) mutations.add(prefix + base)
+            for (suffix in suffixes) mutations.add(base + suffix)
+        }
+
+        assertEquals("mutation count executed", 407, mutations.size)
+        assertEquals("mutations must be distinct", 407, mutations.toSet().size)
+
+        val failures = mutations.filter { !RemoteControlEnvelopeGuard.isEmergencyTarget(it) }
+        assertTrue(
+            "mutation-sweep: ${failures.size}/${mutations.size} mutants NOT blocked (bypasses): " +
+                failures.joinToString(", ") { "'${esc(it)}'" },
+            failures.isEmpty(),
+        )
+    }
+
+    // -- (2) evaluate() with valid Ed25519 signature, fresh nonce -----------------------
+
+    @Test
+    fun evaluateValidSignedEmergencyRejected() {
+        val cases = listOf("911", "tel:911", "sip:112@pbx.local", "urn:service:sos", "9-1-1", "999")
+        val failures = mutableListOf<String>()
+        cases.forEachIndexed { i, target ->
+            val out = evaluateSigned(target, i)
+            if (out !is GuardOutcome.RejectedEmergencyNumber) {
+                failures.add("'${esc(target)}' -> $out")
+            }
+        }
+        assertTrue(
+            "evaluate(blocked subset): ${failures.size}/${cases.size} not RejectedEmergencyNumber: " +
+                failures.joinToString(", "),
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun evaluateValidSignedBypassFormsRejected() {
+        // Same bypass classes as the isEmergencyTarget tests, proven end-to-end:
+        // a correctly signed, fresh-nonce envelope must STILL be rejected.
+        val cases = listOf(
+            "112x", "911,123", "tel:112;phone-context=example.com",
+            "%39%31%31", "111", "tel:+1-911",
+        )
+        val failures = mutableListOf<String>()
+        cases.forEachIndexed { i, target ->
+            val out = evaluateSigned(target, 100 + i)
+            if (out !is GuardOutcome.RejectedEmergencyNumber) {
+                failures.add("'${esc(target)}' -> $out")
+            }
+        }
+        assertTrue(
+            "evaluate(bypass subset): ${failures.size}/${cases.size} not RejectedEmergencyNumber: " +
+                failures.joinToString(", "),
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun evaluateValidSignedAllowedAccepted() {
+        val cases = listOf("9115550100", "+1-911-555-0100", "5550199", "011911")
+        val failures = mutableListOf<String>()
+        cases.forEachIndexed { i, target ->
+            val out = evaluateSigned(target, 200 + i)
+            if (out !is GuardOutcome.Accepted) {
+                failures.add("'${esc(target)}' -> $out")
+            }
+        }
+        assertTrue(
+            "evaluate(allowed subset): ${failures.size}/${cases.size} not Accepted: " +
+                failures.joinToString(", "),
+            failures.isEmpty(),
+        )
+    }
+}
