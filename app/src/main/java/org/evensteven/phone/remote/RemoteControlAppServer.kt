@@ -145,7 +145,7 @@ object RemoteControlAppServer {
         tailnetScope = scope
         tailnetJob = scope.launch {
             manager.status.collectLatest { status ->
-                val enabled = runCatching { runningHooks?.isEnabled() }.getOrDefault(false)
+                val enabled = runCatching { runningHooks?.isEnabled() }.getOrNull() ?: false
                 if (status.state == EmbeddedTailscaleState.RUNNING && enabled) {
                     if (!tailnetRelayActive) {
                         val tag = runCatching { requiredTag() }.getOrDefault("")
