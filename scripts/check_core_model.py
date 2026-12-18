@@ -23,8 +23,10 @@ Checks:
      (RecordState, LocalHoldState, CallOutcome, FavoriteContact,
      ConferenceLeg, UnifiedCallRecord, DeviceContact) and out of
      SipAccount.kt/UnifiedCall.kt as de-resourced enums (CallPhase,
-     AudioRoute, ProviderPreset, MediaRelayPolicy; #11 slice 2) are
-     declared in core-model and nowhere in app's model package
+     AudioRoute, ProviderPreset, MediaRelayPolicy; #11 slice 2), plus
+     SipAccount/AccountStatus data classes and SignalingProxyType
+     (from app's sip package), are declared in core-model and
+     nowhere in app's model package
   7. persistence pins: CallLineId.storageKey prefix constants/expressions
      and golden keys (Sim, LegacySim, Sip), and the entry order of the
      settings-persisted enums (ListTapBehavior, DialpadCallButtonMode,
@@ -67,6 +69,8 @@ MOVED_TYPES = (
     # Moved out of app's sip package (SignalingRoute.kt), not the model
     # package; the sip-package resurrection scan below covers its old home.
     "SignalingProxyType",
+    "SipAccount",
+    "AccountStatus",
 )
 
 # Entries stored by .name (SettingsRepository); order is part of the contract.

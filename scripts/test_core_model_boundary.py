@@ -192,5 +192,14 @@ class CoreModelBoundary(unittest.TestCase):
         self.assert_problem("app sip package")
 
 
+    def test_resurrected_sip_account_in_app_fails(self):
+        # SipAccount/AccountStatus moved to :core-model (SipAccountData.kt);
+        # redeclaring SipAccount in the app model package must fail. The
+        # app SipAccount.kt label-extension remainder stays legitimate.
+        p = self.root / "app/src/main/java/org/evensteven/phone/model/SipAccount.kt"
+        p.write_text(p.read_text() + "\ndata class SipAccount(val id: String)\n")
+        self.assert_problem("moved type still declared in app")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
