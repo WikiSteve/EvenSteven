@@ -470,6 +470,8 @@
     <string name="screening_disclaimer">يفحص المكالمات الخلوية الواردة التي يسلمها Android إلى EvenSteven. قد ترن المكالمات رغم ذلك عند عدم توفر الوصول إلى جهات الاتصال أو دور الفحص أو تفاصيل المتصل. مكالمات SIP والصادرة لا تُفحص.</string>
     <string name="recording_title">تسجيل المكالمات</string>
     <string name="recording_subtitle">معطّل افتراضيًا. عند التفعيل، ما زال كل تسجيل يحتاج تأكيدك أثناء المكالمة.</string>
+    <string name="recordings_delete_for">حذف %1$s</string>
+    <string name="recording_title_with_marker">%1$s • تسجيل</string>
     <string name="recordings_title">التسجيلات</string>
     <string name="recordings_subtitle">على هذا الجهاز فقط. احذف أي تسجيل لم تعد تريده.</string>
     <string name="recordings_size">%1$d بايت</string>

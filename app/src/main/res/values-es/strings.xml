@@ -446,6 +446,8 @@
     <string name="screening_disclaimer">Filtra las llamadas móviles entrantes que Android entrega a EvenSteven. Las llamadas pueden seguir sonando si no hay acceso a contactos, rol de filtrado o datos del llamante. Las llamadas SIP y salientes no se filtran.</string>
     <string name="recording_title">Grabación de llamadas</string>
     <string name="recording_subtitle">Desactivado por defecto. Si está activado, cada grabación sigue necesitando tu confirmación en la llamada.</string>
+    <string name="recordings_delete_for">Eliminar %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Grabando</string>
     <string name="recordings_title">Grabaciones</string>
     <string name="recordings_subtitle">Solo en este dispositivo. Elimina las grabaciones que ya no necesites.</string>
     <string name="recordings_size">%1$d bytes</string>

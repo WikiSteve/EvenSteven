@@ -471,6 +471,8 @@
     <string name="screening_disclaimer">Фильтрует входящие мобильные звонки, которые Android передаёт в EvenSteven. Звонки всё равно могут звонить, если недоступны контакты, роль фильтрации или сведения о звонящем. Звонки SIP и исходящие не фильтруются.</string>
     <string name="recording_title">Запись звонков</string>
     <string name="recording_subtitle">По умолчанию выключено. Если включено, каждая запись всё равно требует вашего подтверждения в звонке.</string>
+    <string name="recordings_delete_for">Удалить %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Запись</string>
     <string name="recordings_title">Записи</string>
     <string name="recordings_subtitle">Только на этом устройстве. Удаляйте записи, которые больше не нужны.</string>
     <string name="recordings_size">%1$d байт</string>

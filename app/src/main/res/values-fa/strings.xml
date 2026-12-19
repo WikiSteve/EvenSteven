@@ -446,6 +446,8 @@
     <string name="screening_disclaimer">تماس‌های سلولی ورودی را که Android به EvenSteven تحویل می‌دهد غربال می‌کند. اگر دسترسی به مخاطبین، نقش غربال یا جزئیات تماس‌گیرنده در دسترس نباشد، تماس‌ها همچنان ممکن است زنگ بخورند. تماس‌های SIP و خروجی غربال نمی‌شوند.</string>
     <string name="recording_title">ضبط تماس</string>
     <string name="recording_subtitle">به‌طور پیش‌فرض خاموش است. وقتی روشن باشد، هر ضبط همچنان نیازمند تأیید شما در تماس است.</string>
+    <string name="recordings_delete_for">حذف %1$s</string>
+    <string name="recording_title_with_marker">%1$s • در حال ضبط</string>
     <string name="recordings_title">ضبط‌ها</string>
     <string name="recordings_subtitle">فقط روی این دستگاه. ضبط‌هایی را که دیگر نیاز ندارید حذف کنید.</string>
     <string name="recordings_size">%1$d بایت</string>

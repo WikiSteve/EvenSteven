@@ -34,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -448,6 +451,7 @@ internal fun RecordingsSettingsSection(
     onDeleteRecording: (String) -> Unit
 ) {
     if (recordings.isEmpty()) return
+    val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<org.evensteven.phone.data.RecordingFileEntry?>(null) }
     Spacer(Modifier.height(10.dp))
     SettingsSectionHeader(title = stringResource(R.string.recordings_title))
@@ -475,7 +479,14 @@ internal fun RecordingsSettingsSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = { pendingDelete = entry }) {
+            TextButton(
+                onClick = { pendingDelete = entry },
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = context.getString(R.string.recordings_delete_for, entry.name)
+                }
+            ) {
+                // Visible label stays the short "Delete"; TalkBack gets the
+                // per-row name above so identical buttons are distinguishable.
                 Text(stringResource(R.string.delete))
             }
         }

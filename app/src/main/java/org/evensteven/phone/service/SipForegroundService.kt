@@ -494,6 +494,10 @@ class SipForegroundService : Service() {
             )
 
             val service = activeInstance
+            // Issue #60 slice C: recording state for the ongoing-call
+            // notification (read from the coordinator StateFlow, same accessor
+            // pattern used elsewhere in this service, e.g. buildStatusNotification).
+            val recordingActive = EvenStevenApp.instance.callCoordinator.sipRecordingActive.value
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && service != null) {
                 val caller = Person.Builder()
                     .setName(call.remoteName.ifBlank { call.remoteNumber })
@@ -501,6 +505,19 @@ class SipForegroundService : Service() {
                     .build()
                 val callStyleNotif = Notification.Builder(context, CHANNEL_ONGOING_CALL)
                     .setSmallIcon(R.drawable.ic_launcher_foreground)
+                    // Issue #60 slice C: CallStyle owns the notification
+                    // content (setSubText is not rendered there), so the
+                    // recording marker goes on the title instead.
+                    .setContentTitle(
+                        if (recordingActive) {
+                            context.getString(
+                                R.string.recording_title_with_marker,
+                                call.remoteName.ifBlank { call.remoteNumber }
+                            )
+                        } else {
+                            call.remoteName.ifBlank { call.remoteNumber }
+                        }
+                    )
                     .setContentIntent(openIntent)
                     .setStyle(Notification.CallStyle.forOngoingCall(caller, hangupIntent))
                     .setUsesChronometer(true)
@@ -546,6 +563,20 @@ class SipForegroundService : Service() {
                 .setUsesChronometer(true)
                 .addAction(0, context.getString(R.string.notif_hangup), hangupIntent)
                 .setOngoing(true)
+                // Issue #60 slice C: recording indicator in the ongoing-call
+                // notification (fallback NotificationCompat builder). The
+                // primary FGS path above uses Notification.CallStyle
+                // (forOngoingCall), which owns its own content and does not
+                // render setSubText, so the indicator is applied here only.
+                // Recording state is not private content and is safe on the
+                // lockscreen; setSubText is never gated behind a public
+                // version because the ongoing notification has no public
+                // fallback version (unlike the incoming-call builder).
+                .apply {
+                    if (recordingActive) {
+                        setSubText(context.getString(R.string.recording_active))
+                    }
+                }
                 .build()
             runCatching { nm.notify(CALL_NOTIFICATION_ID, fallback) }
         }

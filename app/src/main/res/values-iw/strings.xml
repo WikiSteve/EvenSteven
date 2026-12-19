@@ -458,6 +458,8 @@
     <string name="screening_disclaimer">מסנן שיחות סלולריות נכנסות ש-Android מעביר ל-EvenSteven. שיחות עדיין עלולות לצלצל כאשר גישה לאנשי קשר, תפקיד הסינון או פרטי המתקשר אינם זמינים. שיחות SIP ויוצאות אינן מסוננות.</string>
     <string name="recording_title">הקלטת שיחות</string>
     <string name="recording_subtitle">כבוי כברירת מחדל. כשמופעל, כל הקלטה עדיין דורשת את אישורך במהלך השיחה.</string>
+    <string name="recordings_delete_for">מחיקת %1$s</string>
+    <string name="recording_title_with_marker">%1$s • הקלטה</string>
     <string name="recordings_title">הקלטות</string>
     <string name="recordings_subtitle">רק במכשיר זה. מחקו הקלטות שאינכם צריכים עוד.</string>
     <string name="recordings_size">%1$d בתים</string>

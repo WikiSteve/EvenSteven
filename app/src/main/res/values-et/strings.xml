@@ -446,6 +446,8 @@
     <string name="screening_disclaimer">Sõelub sissetulevaid mobiilikõnesid, mille Android EvenStevenile edastab. Kõned võivad siiski heliseda, kui kontaktidele juurdepääs, sõelumisroll või helistaja andmed puuduvad. SIP- ja väljaminevaid kõnesid ei sõeluta.</string>
     <string name="recording_title">Kõnede salvestamine</string>
     <string name="recording_subtitle">Vaikimisi väljas. Kui sisse lülitatud, vajab iga salvestus siiski teie kinnitust kõnes.</string>
+    <string name="recordings_delete_for">Kustuta %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Salvestamine</string>
     <string name="recordings_title">Salvestised</string>
     <string name="recordings_subtitle">Ainult selles seadmes. Kustuta salvestised, mida enam ei vaja.</string>
     <string name="recordings_size">%1$d baiti</string>

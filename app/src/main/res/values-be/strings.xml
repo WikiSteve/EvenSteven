@@ -458,6 +458,8 @@
     <string name="screening_disclaimer">Фільтруе ўваходныя мабільныя званкі, якія Android перадае EvenSteven. Званкі ўсё яшчэ могуць званіць, калі недаступны доступ да кантактаў, роля фільтрацыі або звесткі пра выклікаючага. Званкі SIP і зыходныя не фільтруюцца.</string>
     <string name="recording_title">Запіс размоў</string>
     <string name="recording_subtitle">Выключана па змаўчанні. Калі ўключана, кожны запіс усё роўна патрабуе вашага пацверджання ў размове.</string>
+    <string name="recordings_delete_for">Выдаліць %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Запіс</string>
     <string name="recordings_title">Запісы</string>
     <string name="recordings_subtitle">Толькі на гэтай прыладзе. Выдаліце непатрэбныя запісы.</string>
     <string name="recordings_size">%1$d байтаў</string>

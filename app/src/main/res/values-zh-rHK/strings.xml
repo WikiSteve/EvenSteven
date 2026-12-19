@@ -440,6 +440,8 @@
     <string name="screening_disclaimer">篩選 Android 傳遞給 EvenSteven 的來電。如果無法存取聯絡人、篩選角色或來電者資訊，來電仍可能響鈴。SIP 和撥出通話不進行篩選。</string>
     <string name="recording_title">通話錄音</string>
     <string name="recording_subtitle">預設關閉。開啟後，每次錄音仍需在通話中由您確認。</string>
+    <string name="recordings_delete_for">刪除 %1$s</string>
+    <string name="recording_title_with_marker">%1$s • 正在錄音</string>
     <string name="recordings_title">錄音</string>
     <string name="recordings_subtitle">只保存在本裝置。刪除不再需要的錄音。</string>
     <string name="recordings_size">%1$d 字節</string>

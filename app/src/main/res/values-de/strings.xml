@@ -446,6 +446,8 @@
     <string name="screening_disclaimer">Prüft eingehende Mobilanrufe, die Android an EvenSteven liefert. Anrufe können weiterhin klingeln, wenn Kontaktzugriff, die Screening-Rolle oder Anruferdetails nicht verfügbar sind. SIP- und ausgehende Anrufe werden nicht geprüft.</string>
     <string name="recording_title">Anrufaufnahme</string>
     <string name="recording_subtitle">Standardmäßig aus. Wenn ein, braucht jede Aufnahme zusätzlich deine Bestätigung im Anruf.</string>
+    <string name="recordings_delete_for">%1$s löschen</string>
+    <string name="recording_title_with_marker">%1$s • Aufnahme</string>
     <string name="recordings_title">Aufnahmen</string>
     <string name="recordings_subtitle">Nur auf diesem Gerät. Löschen Sie Aufnahmen, die Sie nicht mehr benötigen.</string>
     <string name="recordings_size">%1$d Bytes</string>

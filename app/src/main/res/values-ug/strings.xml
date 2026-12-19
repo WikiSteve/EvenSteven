@@ -446,6 +446,8 @@
     <string name="screening_disclaimer">Android نىڭ EvenSteven غا يەتكۈزگەن كىرىش ئۇيال تېلېفونلىرىنى سۈزۈيدۇ. ئالاقىچىلارغا ئېرىشەلمىسە، سۈزۈش رولى بولمىسا ياكى چاقىرغۇچى ئۇچۇرلىرى يوق بولسا تېلېفونلار يەنىلا جاراڭلاپ قېلىشى مۇمكىن. SIP ۋە چىقىش تېلېفونلىرى سۈزۈلمەيدۇ.</string>
     <string name="recording_title">چاقىرىق خاتىرىلەش</string>
     <string name="recording_subtitle">ئادەتتە ئۆچۈك. ئۇلانغاندا، ھەر خاتىرىلەش يەنىلا سۆھبەت جەريانىدا جەزملەشتۈرۈشىڭىزنى تەلەپ قىلىدۇ.</string>
+    <string name="recordings_delete_for">%1$s نى ئۆچۈرۈش</string>
+    <string name="recording_title_with_marker">%1$s • ئۈنگە ئېلىنىۋاتىدۇ</string>
     <string name="recordings_title">ئۈنگە ئېلىشلار</string>
     <string name="recordings_subtitle">پەقەت بۇ ئۈسكۈنىدە. ئېھتىياجىڭىز بولمىغان ئۈنگە ئېلىشلارنى ئۆچۈرۈڭ.</string>
     <string name="recordings_size">%1$d بايت</string>

@@ -12,6 +12,8 @@ import android.provider.ContactsContract
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -1250,8 +1252,13 @@ private fun EvenStevenMainScreen(
         var recordingsList by androidx.compose.runtime.remember {
             androidx.compose.runtime.mutableStateOf<List<org.evensteven.phone.data.RecordingFileEntry>>(emptyList())
         }
-        var recordingsVersion by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-        androidx.compose.runtime.LaunchedEffect(recordingsVersion) {
+        val recordingsVersion = androidx.compose.runtime.remember {
+            java.util.concurrent.atomic.AtomicInteger(0)
+        }
+        val recordingsVersionState = androidx.compose.runtime.remember {
+            androidx.compose.runtime.mutableIntStateOf(recordingsVersion.get())
+        }
+        androidx.compose.runtime.LaunchedEffect(recordingsVersionState.intValue) {
             recordingsList = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 app.callCoordinator.listSipRecordings()
             }
@@ -1261,7 +1268,8 @@ private fun EvenStevenMainScreen(
             onDeleteRecording = { name ->
                 Thread {
                     app.callCoordinator.deleteSipRecording(name)
-                    recordingsVersion++
+                    val v = recordingsVersion.incrementAndGet()
+                    Handler(Looper.getMainLooper()).post { recordingsVersionState.intValue = v }
                 }.start()
             },
             simInventory = simInventory,

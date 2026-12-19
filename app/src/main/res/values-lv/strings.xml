@@ -452,6 +452,8 @@
     <string name="screening_disclaimer">Filtrē ienākošos mobilos zvanus, ko Android piegādā EvenSteven. Zvani joprojām var zvanīt, ja nav piekļuves kontaktiem, filtrēšanas lomas vai zvanītāja informācijas. SIP un izejošie zvani netiek filtrēti.</string>
     <string name="recording_title">Zvanu ierakstīšana</string>
     <string name="recording_subtitle">Pēc noklusējuma izslēgts. Ja ieslēgts, katram ierakstam joprojām nepieciešams jūsu apstiprinājums zvanā.</string>
+    <string name="recordings_delete_for">Dzēst %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Ieraksts</string>
     <string name="recordings_title">Ieraksti</string>
     <string name="recordings_subtitle">Tikai šajā ierīcē. Dzēsiet ierakstus, kas vairs nav vajadzīgi.</string>
     <string name="recordings_size">%1$d baiti</string>

@@ -440,6 +440,8 @@
     <string name="screening_disclaimer">AndroidがEvenStevenに届ける着信携帯通話を選別します。連絡先へのアクセス、選別ロール、発信者情報が利用できない場合、通話が着信することがあります。SIP通話と発信通話は選別されません。</string>
     <string name="recording_title">通話の録音</string>
     <string name="recording_subtitle">デフォルトではオフです。オンにしても、録音ごとに通話中の確認が必要です。</string>
+    <string name="recordings_delete_for">%1$s を削除</string>
+    <string name="recording_title_with_marker">%1$s • 録音中</string>
     <string name="recordings_title">録音</string>
     <string name="recordings_subtitle">このデバイス上のみ。不要な録音は削除してください。</string>
     <string name="recordings_size">%1$d バイト</string>

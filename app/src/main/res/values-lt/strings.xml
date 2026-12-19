@@ -458,6 +458,8 @@
     <string name="screening_disclaimer">Filtruojami gaunami mobilieji skambučiai, kuriuos Android perduoda EvenSteven. Skambučiai vis tiek gali skambėti, jei nėra kontaktų prieigos, filtravimo vaidmens arba skambinančiojo duomenų. SIP ir išeinantys skambučiai nefiltruojami.</string>
     <string name="recording_title">Skambučių įrašymas</string>
     <string name="recording_subtitle">Pagal numatytuosius išjungta. Įjungus, kiekvienam įrašui vis tiek reikia jūsų patvirtinimo skambučio metu.</string>
+    <string name="recordings_delete_for">Ištrinti %1$s</string>
+    <string name="recording_title_with_marker">%1$s • Įrašymas</string>
     <string name="recordings_title">Įrašai</string>
     <string name="recordings_subtitle">Tik šiame įrenginyje. Ištrinkite nebereikalingus įrašus.</string>
     <string name="recordings_size">%1$d baitų</string>

@@ -92,6 +92,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -675,13 +676,23 @@ internal fun PixelInCallScreen(
             if (recordingActive || recordingEnabled) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (recordingActive) {
+                        val recordingStateDesc = stringResource(R.string.recording_active)
                         Text(
-                            text = stringResource(R.string.recording_active),
+                            text = recordingStateDesc,
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            // Issue #60 slice C: convey recording state to
+                            // TalkBack (stateDescription announced after the
+                            // visible text), mirroring PixelControlTile.
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                stateDescription = recordingStateDesc
+                            }
                         )
                         Spacer(Modifier.width(8.dp))
                     }
+                    val recordingToggleStateDesc = stringResource(
+                        if (recordingActive) R.string.access_state_on else R.string.access_state_off
+                    )
                     TextButton(
                         onClick = onToggleRecording,
                         enabled = recordingActive || recordingEnabled
@@ -690,7 +701,12 @@ internal fun PixelInCallScreen(
                             stringResource(
                                 if (recordingActive) R.string.recording_stop
                                 else R.string.recording_start
-                            )
+                            ),
+                            // Issue #60 slice C: TalkBack on/off state for the
+                            // Stop/Start button so recording state is conveyed.
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                stateDescription = recordingToggleStateDesc
+                            }
                         )
                     }
                 }
