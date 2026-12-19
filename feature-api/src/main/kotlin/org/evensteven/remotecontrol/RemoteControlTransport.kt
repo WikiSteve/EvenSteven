@@ -91,7 +91,6 @@ class RemoteControlPipeline(
                         durationMs = (end - started).coerceAtLeast(0),
                     )
                 }
-                }
                 val resp = RemoteControlEnvelopeJson.encodeResponse(
                     id = null,
                     ok = false,
