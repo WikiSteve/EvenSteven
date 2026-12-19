@@ -868,6 +868,7 @@ def adb_remove_forward(serial: str, local_port: int, timeout: float = 15.0):
 
 class Ctx:
     def __init__(self, host, port, key, schema_mod, schema_info, args):
+        self.args = args
         self.host = host
         self.port = port
         self.key = key
@@ -1371,7 +1372,23 @@ def case_n(ctx: Ctx):
 
 
 def case_o(ctx: Ctx):
-    """Emergency dial block across number variants."""
+    """Emergency dial block across number variants.
+
+    SAFETY GATE (rc-transport, post-review): this case sends signed
+    dial envelopes carrying real emergency numbers. If the server
+    guard ever regressed, a physical handset could place a real
+    emergency call. It therefore runs ONLY with the explicit
+    --allow-emergency-probe flag (emulator/fake/sim-less targets, or
+    a consciously accepted live risk by the operator). Default: SKIP.
+    """
+    if not getattr(ctx.args, "allow_emergency_probe", False):
+        return "skip", (
+            "emergency dial probe NOT sent: pass --allow-emergency-probe to "
+            "run case_o (signed emergency dial envelopes) against this target; "
+            "default-skip prevents a guard regression from placing a real "
+            "emergency call on physical handsets. Guard-level coverage: "
+            "RemoteControlEmergencyGuardTest (C4 suite)."
+        )
     variants = ["911", "tel:911", "+911", "9-1-1"]
     blocked = []
     not_blocked = []
@@ -1633,6 +1650,12 @@ def build_arg_parser():
     p.add_argument(
         "--timeout", type=float, default=DEFAULT_TIMEOUT_S,
         help="socket timeout seconds (default 15)",
+    )
+    p.add_argument(
+        "--allow-emergency-probe", action="store_true",
+        help="allow case_o to send signed emergency-number dial envelopes "
+             "(only on fake/emulator/sim-less targets, or consciously "
+             "accepted live risk; default: case_o SKIPs)",
     )
     return p
 

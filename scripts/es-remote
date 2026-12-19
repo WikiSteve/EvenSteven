@@ -810,6 +810,7 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("--out", required=True, help="write structured JSON results here")
     cf.add_argument("--markdown", required=True, help="write markdown matrix here")
     cf.add_argument("--seen-repeat", type=int, default=50, help="determinism repetitions (default: 50)")
+    cf.add_argument("--allow-emergency-probe", action="store_true", help="allow signed emergency-dial probe case (fake/emulator only; default skip)")
     cf.set_defaults(func=cmd_conformance)
 
     return p
@@ -841,6 +842,8 @@ def cmd_conformance(args: argparse.Namespace) -> int:
         argv += ["--adb-serial", serial]
     if args.schema:
         argv += ["--schema", args.schema]
+    if getattr(args, "allow_emergency_probe", False):
+        argv += ["--allow-emergency-probe"]
     if args.tailnet and not args.host:
         host_port = args.tailnet.rsplit(":", 1)
         if len(host_port) == 2 and host_port[1].isdigit():
