@@ -74,4 +74,63 @@ class RemoteControlKeyLoaderTest {
         assertEquals("authorized_keys.json", RemoteControlKeyLoader.KEYS_FILE_NAME)
         assertEquals("enabled", RemoteControlKeyLoader.ENABLED_MARKER_NAME)
     }
+
+    // -- D3: cache must be keyed by content hash, not mtime/size ------------------
+
+    @Test
+    fun loadEnrolledKeysX509_missingFileYieldsEmptyMap() {
+        val filesDir = Files.createTempDirectory("es-rc-loader-missing").toFile()
+        try {
+            assertEquals(emptyMap(), RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir))
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun loadEnrolledKeysX509_cacheKeyedByContentNotTimestamp() {
+        val filesDir = Files.createTempDirectory("es-rc-loader-cache").toFile()
+        try {
+            val dir = File(filesDir, RemoteControlKeyLoader.DIR_NAME)
+            assertTrue(dir.mkdirs())
+            val keysFile = File(dir, RemoteControlKeyLoader.KEYS_FILE_NAME)
+
+            val keyA32 = ByteArray(32) { 0xAA.toByte() }
+            val keyB32 = ByteArray(32) { 0xBB.toByte() }
+            val derA = RemoteControlKeyLoader.decodePublicKeyToDer(
+                Base64.getUrlEncoder().withoutPadding().encodeToString(keyA32))
+            val derB = RemoteControlKeyLoader.decodePublicKeyToDer(
+                Base64.getUrlEncoder().withoutPadding().encodeToString(keyB32))
+            assertNotNull(derA)
+            assertNotNull(derB)
+            // Same-length encodings so a timestamp-preserving rewrite keeps mtime+size identical.
+            assertEquals(derA.size, derB.size)
+
+            fun writeKey(keyId: String, der: ByteArray) {
+                val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(der)
+                keysFile.writeText("{\"keys\":[{\"keyId\":\"$keyId\",\"publicKeyBase64Url\":\"$b64\"}]}")
+            }
+
+            writeKey("key-a", derA)
+            val mtime = keysFile.lastModified()
+            val size = keysFile.length()
+
+            val first = RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir)
+            assertEquals(1, first.size)
+            assertArrayEquals(derA, first["key-a"])
+
+            // Timestamp-preserving rewrite: revoked key-a, new key-b, same mtime and size.
+            // The old mtime*1000+size stamp would be unchanged and wrongly serve key-a.
+            writeKey("key-b", derB)
+            keysFile.setLastModified(mtime)
+            assertEquals(size, keysFile.length())
+
+            val second = RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir)
+            assertEquals(1, second.size)
+            assertFalse(second.containsKey("key-a"), "revoked key must not be served after rewrite")
+            assertArrayEquals(derB, second["key-b"])
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
 }

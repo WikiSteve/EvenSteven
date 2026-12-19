@@ -172,7 +172,11 @@ object RemoteControlEnvelopeJson {
                     "nonce" -> nonce = parseString() ?: return null
                     "keyId" -> keyId = parseString() ?: return null
                     "action" -> action = parseString() ?: return null
-                    "targetNumber" -> targetNumber = parseNullableString()
+                    "targetNumber" -> {
+                        val nullable = parseNullableString()
+                        if (nullable === NULLABLE_STRING_FAILURE) return null // malformed value
+                        targetNumber = nullable as? String // null (JSON null) or the string
+                    }
                     "payloadCanonicalJson" -> payloadCanonicalJson = parseString() ?: return null
                     "signatureBase64" -> signatureBase64 = parseString() ?: return null
                     else -> return null // unknown key: reject (fail-closed)
@@ -254,24 +258,37 @@ object RemoteControlEnvelopeJson {
             }
         }
 
-        /** Parse a JSON string or the literal `null`; null means either JSON null or invalid. */
-        private fun parseNullableString(): String? {
+        /** Parse a JSON string or the literal `null`.
+         * Returns `null` for JSON null (targetNumber absent), a `String` for a
+         * valid string value, or [NULLABLE_STRING_FAILURE] on malformed input so
+         * the caller can distinguish JSON null from a decoding failure.
+         */
+        private fun parseNullableString(): Any? {
             skipWhitespace()
             if (consumeLiteral("null")) return null
-            return parseString()
+            return parseString() ?: NULLABLE_STRING_FAILURE
         }
 
-        /** Parse an integer decimal (no fraction/exponent). Returns null on invalid. */
+        /** Sentinel returned by [parseNullableString] on malformed input. */
+        private object NULLABLE_STRING_FAILURE
+
+        /** Parse an integer decimal (no fraction/exponent). Returns null on invalid.
+         * Leading zeros are rejected ("01", "0733..."), except the plain "0" and "-0".
+         */
         private fun parseIntegerLong(): Long? {
             skipWhitespace()
             val start = pos
-            if (pos < s.length && s[pos] == '-') pos++
+            val negative = if (pos < s.length && s[pos] == '-') { pos++; true } else false
             var hasDigit = false
             while (pos < s.length && s[pos].isDigit()) {
                 pos++
                 hasDigit = true
             }
             if (!hasDigit) return null
+            // Reject leading zeros: "01", "0733", "-01" invalid; "0" and "-0" allowed.
+            val digitStart = if (negative) start + 1 else start
+            val digits = s.substring(digitStart, pos)
+            if (digits.length > 1 && digits[0] == '0') return null
             // Reject fraction / exponent.
             if (pos < s.length && (s[pos] == '.' || s[pos] == 'e' || s[pos] == 'E')) return null
             return s.substring(start, pos).toLongOrNull()

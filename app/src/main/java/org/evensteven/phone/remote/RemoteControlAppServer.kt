@@ -110,6 +110,10 @@ object RemoteControlAppServer {
             pipeline = loopbackPipeline,
             port = DEVICE_PORT,
         )
+        // Mark the files dir at start() entry, before the bind attempt, so the
+        // isEnabledNow() marker fallback is reachable even when bind fails
+        // (e.g. port in use). Cleared in stop().
+        runningFilesDir = filesDir
         val started = server.start()
         if (started) {
             runningServer = server

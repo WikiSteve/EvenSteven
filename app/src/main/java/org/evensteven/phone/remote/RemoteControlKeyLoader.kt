@@ -2,6 +2,8 @@ package org.evensteven.phone.remote
 
 import org.json.JSONObject
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Base64
 
 /**
@@ -30,11 +32,11 @@ internal object RemoteControlKeyLoader {
         0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00
     )
 
-    /** Cached key loading: stale when mtime or size changes. */
+    /** Cached key loading: keyed by SHA-256 of file content (not mtime/size). */
     @Volatile
     private var cachedKeys: Map<String, ByteArray> = emptyMap()
     @Volatile
-    private var cachedStamp: Long = 0L
+    private var cachedHash: String? = null
 
     fun remoteControlDir(filesDir: File): File = File(filesDir, DIR_NAME)
 
@@ -48,32 +50,33 @@ internal object RemoteControlKeyLoader {
      * non-blank entry. Malformed entries are skipped (fail-closed per key);
      * a missing/unreadable file yields an empty map.
      * <p>
-     * Cache key: file mtimeMs * 1_000 + file size bytes. The map is refreshed
-     * only when the stamp changes, keeping the common case (no file edit) stat-cheap.
+     * Cache key: SHA-256 of the file content, recomputed every call by reading
+     * the bytes. The map is re-parsed only when the hash changes. This fixes the
+     * timestamp-preserving-rewrite hole (D3): a revoked key can no longer be
+     * served after a same-mtime/size rewrite because the content hash differs.
+     * Missing file -> empty map; never serve a stale cached map.
      */
     fun loadEnrolledKeysX509(filesDir: File): Map<String, ByteArray> {
         val file = File(remoteControlDir(filesDir), KEYS_FILE_NAME)
-        val now = file.lastModified()
-        val size = file.length()
-        val stamp = now * 1_000 + size
-        // If stamp unchanged, return cached map (volatile read, no I/O).
-        if (cachedStamp == stamp && cachedKeys.isNotEmpty()) return cachedKeys
-        // Stamp changed (or cache empty): re-parse file. Fail-closed:
-        // missing/unreadable/corrupt file yields NO keys (deleting the
-        // file revokes everything; never serve a stale cached map).
-        val result = runCatching { file.readText() }.getOrElse {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: run {
+            // Missing / unreadable file: fail-closed, no keys.
             cachedKeys = emptyMap()
-            cachedStamp = stamp
+            cachedHash = null
             return emptyMap()
         }
-        val root = runCatching { JSONObject(result) }.getOrElse {
+        val currentHash = sha256Hex(bytes)
+        // Same content as before: serve the cached map (no re-parse).
+        if (cachedHash == currentHash) return cachedKeys
+        // Content changed (or first read): re-parse. Fail-closed -> empty map on any error.
+        val text = String(bytes, StandardCharsets.UTF_8)
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: run {
             cachedKeys = emptyMap()
-            cachedStamp = stamp
+            cachedHash = currentHash
             return emptyMap()
         }
         val arr = root.optJSONArray("keys") ?: run {
             cachedKeys = emptyMap()
-            cachedStamp = stamp
+            cachedHash = currentHash
             return emptyMap()
         }
         val out = LinkedHashMap<String, ByteArray>()
@@ -89,9 +92,13 @@ internal object RemoteControlKeyLoader {
             out[keyId] = der
         }
         cachedKeys = out
-        cachedStamp = stamp
+        cachedHash = currentHash
         return out
     }
+
+    /** SHA-256 of [bytes] as lowercase hex. Deterministic content fingerprint. */
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     /**
      * Read the tailnet tag from files/remote-control/tailnet-tag.

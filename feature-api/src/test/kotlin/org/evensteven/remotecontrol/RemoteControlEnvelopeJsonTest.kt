@@ -215,4 +215,69 @@ class RemoteControlEnvelopeJsonTest {
     fun decode_unterminatedStringIsRejected() {
         assertNull(RemoteControlEnvelopeJson.decode("{\"v\":1,\"requestId\":\"unterm"))
     }
+
+    // -- D5: malformed targetNumber / leading zeros ------------------------------
+
+    @Test
+    fun decode_targetNumberMissingValueIsRejected() {
+        // "targetNumber": with no value (colon then comma) is malformed, not null.
+        val json =
+            "{\"v\":1,\"requestId\":\"req-42\",\"timestampMs\":1733000000000,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"targetNumber\":,\"payloadCanonicalJson\":\"{}\"," +
+                "\"signatureBase64\":\"sig\"}"
+        assertNull(RemoteControlEnvelopeJson.decode(json))
+    }
+
+    @Test
+    fun decode_targetNumberColonCloseBraceIsRejected() {
+        // "targetNumber":} (colon then end of object) is malformed.
+        val json =
+            "{\"v\":1,\"requestId\":\"req-42\",\"timestampMs\":1733000000000,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"payloadCanonicalJson\":\"{}\"," +
+                "\"signatureBase64\":\"sig\",\"targetNumber\":}"
+        assertNull(RemoteControlEnvelopeJson.decode(json))
+    }
+
+    @Test
+    fun decode_jsonNullTargetNumberIsValid() {
+        // JSON null for targetNumber is valid and decodes to null.
+        val json =
+            "{\"v\":1,\"requestId\":\"req-42\",\"timestampMs\":1733000000000,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"targetNumber\":null," +
+                "\"payloadCanonicalJson\":\"{}\",\"signatureBase64\":\"sig\"}"
+        val decoded = RemoteControlEnvelopeJson.decode(json)
+        assertNotNull(decoded)
+        assertNull(decoded?.targetNumber)
+        assertEquals("req-42", decoded?.requestId)
+    }
+
+    @Test
+    fun decode_leadingZeroVersionIsRejected() {
+        val json =
+            "{\"v\":01,\"requestId\":\"req-42\",\"timestampMs\":1733000000000,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"payloadCanonicalJson\":\"{}\"," +
+                "\"signatureBase64\":\"sig\"}"
+        assertNull(RemoteControlEnvelopeJson.decode(json))
+    }
+
+    @Test
+    fun decode_leadingZeroTimestampIsRejected() {
+        val json =
+            "{\"v\":1,\"requestId\":\"req-42\",\"timestampMs\":0733000000000,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"payloadCanonicalJson\":\"{}\"," +
+                "\"signatureBase64\":\"sig\"}"
+        assertNull(RemoteControlEnvelopeJson.decode(json))
+    }
+
+    @Test
+    fun decode_plainZeroTimestampIsAccepted() {
+        // "0" (and "-0") are not leading zeros and must be accepted.
+        val json =
+            "{\"v\":1,\"requestId\":\"req-42\",\"timestampMs\":0,\"nonce\":\"n\"," +
+                "\"keyId\":\"k\",\"action\":\"dial\",\"payloadCanonicalJson\":\"{}\"," +
+                "\"signatureBase64\":\"sig\"}"
+        val decoded = RemoteControlEnvelopeJson.decode(json)
+        assertNotNull(decoded)
+        assertEquals(0L, decoded?.timestampMs)
+    }
 }

@@ -208,20 +208,74 @@ class RemoteControlEmergencyGuardTest {
     @Test
     fun expectedAllowedNotBlocked() {
         assertNoneBlocked(
-            "expected-allowed",
+            "expected-allowed (D2 gate)",
             listOf<String?>(
-                "9115550100", // 10-digit starting 911: existing rule allows
-                "19115550100",
+                "9115550100", // 10-digit starting 911: pure-digit tail stays allowed
                 "+1-911-555-0100", // normalization yields 19115550100
+                "9115550100#12", // full number then DTMF #12 -> allowed
+                "9115550100x12", // full number then DTMF x12 -> allowed
+                "9115550100;ext=12", // full number then extension -> allowed
+                "19115550100", // 11-digit NANP number -> allowed
                 "5550199",
-                "011911", // 011 intl prefix + nonexistent country code 911
-                "9111",
+                "555-0199",
+                "+15550199",
+                "0800", // 08 blocked only as the exact 2-digit form
+                "0800123",
                 "1123",
                 "9999",
-                "0800123", // 08 is blocked only as the exact 2-digit form
-                "",
-                null,
-                "abc",
+                "9111",
+                "", // empty target
+                null, // null target
+                "abc", // no digits at all
+            ),
+        )
+    }
+
+    // -- (1) D1 gate: every emergency bypass form must BLOCK ---------------------
+
+    @Test
+    fun d1GateFormsBlocked() {
+        assertAllBlocked(
+            "d1-gate",
+            listOf(
+                // sip/sips with pause/wait and @host
+                "sip:911,123@h",
+                "sip:911p123@h",
+                "sip:911w123@h",
+                "sip:112!123@h",
+                "sips:911@h",
+                // international access prefixes
+                "011911", // 011 + 911
+                "00911", // 00 + 911
+                "001911", // 00 + 1 + 911
+                "0111911", // 011 + 1 + 911
+                "00112", // 00 + 112
+                "011112", // 011 + 112
+                // unicode dashes
+                "9\u20131\u20131", // U+2013 en dash
+                "9\u22121\u22121", // U+2212 minus
+                // fullwidth forms
+                "\uff19\uff11\uff11", // fullwidth digits 911
+                "\uff08911\uff09", // fullwidth parens （911）
+                "\uff0b911", // fullwidth plus ＋911
+                // brackets / slash
+                "[911]",
+                "9/1/1",
+                // non-empty target normalizing to empty must be refused
+                "---",
+                // previously blocked (regression pins)
+                "911", "112", "999", "000", "08", "110", "118", "119", "995", "111", "991",
+                "+911", "9-1-1",
+                "911,123", "911;123", "911p123", "911w123", "911#", "911abc",
+                "tel:911", "tel:+1-911", "tel:112;phone-context=example.com",
+                "sip:112@pbx.local", "sip:+911@host",
+                "112x", "112#",
+                "urn:service:sos", "urn:service:sos:fire", "URN:SERVICE:SOS",
+                "%39%31%31", // percent-encoded "911"
+                "\uff19\uff11\uff11", // fullwidth digits
+                "9\u200b11", "91\u200b1", "9\ufeff11", "911\u200b", // ZWSP / BOM
+                "*911",
+                "911\n123",
             ),
         )
     }
@@ -266,7 +320,7 @@ class RemoteControlEmergencyGuardTest {
 
     @Test
     fun evaluateValidSignedEmergencyRejected() {
-        val cases = listOf("911", "tel:911", "sip:112@pbx.local", "urn:service:sos", "9-1-1", "999")
+        val cases = listOf("911", "tel:911", "sip:112@pbx.local", "urn:service:sos", "9-1-1", "999", "011911")
         val failures = mutableListOf<String>()
         cases.forEachIndexed { i, target ->
             val out = evaluateSigned(target, i)
@@ -305,7 +359,7 @@ class RemoteControlEmergencyGuardTest {
 
     @Test
     fun evaluateValidSignedAllowedAccepted() {
-        val cases = listOf("9115550100", "+1-911-555-0100", "5550199", "011911")
+        val cases = listOf("9115550100", "+1-911-555-0100", "5550199")
         val failures = mutableListOf<String>()
         cases.forEachIndexed { i, target ->
             val out = evaluateSigned(target, 200 + i)
