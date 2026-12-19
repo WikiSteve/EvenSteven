@@ -414,7 +414,7 @@ class TestEmulatorArgv(unittest.TestCase):
         argv = M.build_emulator_tunnel_argv(kh="/tmp/kh/134", vm=134, local_port=12345, vm_forward_port=45678)
         self.assertEqual("ssh", argv[0])
         self.assertIn("-N", argv)
-        self.assertIn("12345:45678", " ".join(argv))
+        self.assertIn("127.0.0.1:12345:127.0.0.1:45678", " ".join(argv))
         self.assertIn("UserKnownHostsFile=/tmp/kh/134", " ".join(argv))
         self.assertIn("pve-health-transport.sock", " ".join(argv))
         self.assertIn("-p", argv)
