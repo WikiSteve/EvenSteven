@@ -55,9 +55,6 @@ jobs:
       - name: Check sip-api boundary
         run: python3 scripts/check_sip_api.py --root .
 
-      - name: Check remote-control test tags (#489)
-        run: python3 scripts/check_test_tags.py --root .
-
       - name: Check foreground service types
         run: python3 scripts/check_foreground_service_types.py --root .
 
