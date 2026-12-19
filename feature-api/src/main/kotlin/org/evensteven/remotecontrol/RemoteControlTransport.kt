@@ -9,10 +9,13 @@ import java.nio.charset.StandardCharsets
 import java.util.ArrayList
 import java.util.List
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pure-JVM transport pipeline + loopback socket server for remote control.
@@ -419,7 +422,14 @@ class RemoteControlPipeline(
     }
 }
 
-/** Maximum concurrent client connections the loopback server will accept. */
+class RemoteControlLoopbackServer(
+    private val pipeline: RemoteControlPipeline,
+    private val port: Int = 8477,
+    private val maxFrameBytes: Int = RemoteControlFrameCodec.DEFAULT_MAX_FRAME_BYTES,
+) {
+    private var acceptThread: Thread? = null
+
+    /** Maximum concurrent client connections the loopback server will accept. */
     private val MAX_CONCURRENT_CONNECTIONS = 32
 
     /**
@@ -436,7 +446,7 @@ class RemoteControlPipeline(
 
     private val running = AtomicBoolean(false)
     private var listener: ServerSocket? = null
-    private val clients = mutableListOf<Socket>()
+    private val clients = CopyOnWriteArrayList<Socket>()
 
     @Volatile
     private var _boundPort: Int = -1
@@ -481,7 +491,7 @@ class RemoteControlPipeline(
         // Loop condition: exit if running false OR the listener was replaced/stale.
         // This prevents a thread from a previous start() from spinning on a
         // closed socket if start() was called again on the same instance.
-        while (running.get && listener === ss) {
+        while (running.get() && listener === ss) {
             try {
                 val client = ss.accept()
                 // Cap concurrent connections: if at capacity, close immediately.
@@ -540,7 +550,7 @@ class RemoteControlPipeline(
             return
         }
         running.set(false)
-        acceptedSemaphore.release(clients.size)
+        try { listener?.close() } catch (_: Throwable) {}
         for (c in clients) {
             try { c.close() } catch (_: Throwable) {}
         }
