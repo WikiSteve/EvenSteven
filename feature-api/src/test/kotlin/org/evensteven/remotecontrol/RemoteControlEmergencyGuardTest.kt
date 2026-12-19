@@ -191,7 +191,8 @@ class RemoteControlEmergencyGuardTest {
         // as a false positive.
         assertAllBlocked(
             "whitespace-newline",
-            listOf(" 911", "911 ", " 911 ", "911\n", "9\n11", "911\n123"),
+            // "911\n123" is NOT here: control whitespace joins (911123, allowed above).
+            listOf(" 911", "911 ", " 911 ", "911\n", "9\n11"),
         )
     }
 
@@ -224,6 +225,9 @@ class RemoteControlEmergencyGuardTest {
                 "1123",
                 "9999",
                 "9111",
+                "911\n123", // dialer strips control whitespace (join) -> 911123, not emergency
+                "9,11", // pause after a partial run dials "9" then DTMF - not an emergency call
+                "91,1", // same: leading run "91" is not an emergency number
                 "", // empty target
                 null, // null target
                 "abc", // no digits at all
@@ -275,7 +279,7 @@ class RemoteControlEmergencyGuardTest {
                 "\uff19\uff11\uff11", // fullwidth digits
                 "9\u200b11", "91\u200b1", "9\ufeff11", "911\u200b", // ZWSP / BOM
                 "*911",
-                "911\n123",
+                ",911", ";911", // leading pause then emergency digits (dialled after pause)
             ),
         )
     }
@@ -289,31 +293,36 @@ class RemoteControlEmergencyGuardTest {
      */
     @Test
     fun mutationSweepAllBlocked() {
+        // Semantics (dialer mirror): join separators are stripped anywhere, so
+        // inserting one anywhere must stay blocked. Pause chars (, ;) terminate
+        // the dialled-first run: insertion at pos 0 (leading pause, digits dial
+        // after it) or at pos == len (run == base) must block; insertion in the
+        // middle dials only the partial run first, so it must NOT block.
         val bases = listOf("911", "112", "999", "000", "08", "110", "118", "119", "995")
-        val separators = listOf("-", ".", " ", "(", ")", ",", ";")
+        val joinSeps = listOf("-", ".", " ", "(", ")")
+        val pauseSeps = listOf(",", ";")
         val prefixes = listOf("tel:", "TEL:", "Tel:", "sip:", "SIP:", "+", "tel:+", "sip:+")
         val suffixes = listOf("@x", "@pbx.local", ",123", ";123", "#", "x", "p123", "w123", ",ext", ";ext")
 
-        val mutations = mutableListOf<String>()
+        val mustBlock = mutableListOf<String>()
+        val mustAllow = mutableListOf<String>()
         for (base in bases) {
             for (pos in 0..base.length) {
-                for (sep in separators) {
-                    mutations.add(base.substring(0, pos) + sep + base.substring(pos))
+                for (sep in joinSeps) {
+                    mustBlock.add(base.substring(0, pos) + sep + base.substring(pos))
+                }
+                for (sep in pauseSeps) {
+                    val mutant = base.substring(0, pos) + sep + base.substring(pos)
+                    if (pos == 0 || pos == base.length) mustBlock.add(mutant) else mustAllow.add(mutant)
                 }
             }
-            for (prefix in prefixes) mutations.add(prefix + base)
-            for (suffix in suffixes) mutations.add(base + suffix)
+            for (prefix in prefixes) mustBlock.add(prefix + base)
+            for (suffix in suffixes) mustBlock.add(base + suffix)
         }
 
-        assertEquals("mutation count executed", 407, mutations.size)
-        assertEquals("mutations must be distinct", 407, mutations.toSet().size)
-
-        val failures = mutations.filter { !RemoteControlEnvelopeGuard.isEmergencyTarget(it) }
-        assertTrue(
-            "mutation-sweep: ${failures.size}/${mutations.size} mutants NOT blocked (bypasses): " +
-                failures.joinToString(", ") { "'${esc(it)}'" },
-            failures.isEmpty(),
-        )
+        assertEquals("mutation count executed", 407, mustBlock.size + mustAllow.size)
+        assertAllBlocked("mutation-sweep", mustBlock)
+        assertNoneBlocked("mutation-sweep pause-mid (dialer joins partial run)", mustAllow)
     }
 
     // -- (2) evaluate() with valid Ed25519 signature, fresh nonce -----------------------

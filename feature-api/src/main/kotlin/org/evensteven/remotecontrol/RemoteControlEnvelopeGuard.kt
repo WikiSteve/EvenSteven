@@ -331,6 +331,7 @@ class RemoteControlEnvelopeGuard(
             '.', ' ',
             '(', ')', '\uff08', '\uff09', // parens incl. fullwidth
             '[', ']', '/',            // brackets, slash
+            '\n', '\r', '\t',         // control whitespace: dialer strips it (join semantics)
         )
 
         /**
@@ -425,8 +426,10 @@ class RemoteControlEnvelopeGuard(
             // e.g. "---"): there is no real number to dial, so it must not bypass.
             if (normalized.isEmpty()) return true
 
-            // Service-code prefixes (*911, #911) do not de-risk the number.
-            var c = lower.trimStart('*', '#')
+            // Service-code prefixes (*911, #911) and leading pause/wait
+            // chars (,911 / ;911 dial the emergency number after the pause)
+            // do not de-risk the number.
+            var c = lower.trimStart('*', '#', ',', ';', '!')
             if (c.isEmpty()) return false
 
             // Leading digit run = the number actually dialled before any pause/DTMF/letters.
