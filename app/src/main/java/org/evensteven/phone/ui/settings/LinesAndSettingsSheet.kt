@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.evensteven.feature.FeatureAction
 import org.evensteven.feature.FeatureReadModel
 import org.evensteven.feature.OptionalFeature
+import org.evensteven.phone.remote.RegisterRemoteControlHost
 import org.evensteven.phone.EvenStevenApp
 import org.evensteven.phone.R
 import org.evensteven.phone.data.AppSettings
@@ -226,6 +227,12 @@ fun LinesAndSettingsSheet(
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
+        // bg-tests (#489 A): register this sheet window's host (see DialpadSheet).
+        RegisterRemoteControlHost(
+            activityName = "org.evensteven.phone.ui.MainActivity",
+            activeTab = { null },
+            openDialogs = { listOf("settings_sheet") },
+        )
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
