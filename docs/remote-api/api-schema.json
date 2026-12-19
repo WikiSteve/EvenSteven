@@ -1,0 +1,1232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evensteven-remote-api/489-slice-a",
+  "title": "EvenSteven remote-control API (#489) \u2014 slice A catalog schema",
+  "description": "Derived from docs/remote-api/ui-catalog.json and telemetry-needs.md. Consistent with the arch-core B2 envelope amendment v2 (2026-12-18): length-prefixed JSON framing (4-byte BE length, max 1 MiB frame / 16 KiB envelope), ESRC1 Ed25519 signing over \"ESRC1\\n\"+keyId+\"\\n\"+requestId+\"\\n\"+nonce+\"\\n\"+tsMs+\"\\n\"+action+\"\\n\"+hex(sha256(payloadBytes)), payload is base64url exact bytes parsed only after verification, tsMs within +/-60s, per-key nonce replay store, (keyId,requestId) idempotency ledger (exact retry returns cached response; same id with different payload hash is refused, never executed). Emergency-number dial/call actions are refused before dispatch on every transport and engine (error code EMERGENCY_NUMBER_BLOCKED). No redaction over an authenticated session (owner decision 2026-12-18); daily-driver evidence never leaves lab hosts.",
+  "definitions": {
+    "wireRequest": {
+      "type": "object",
+      "description": "AMENDED by rc-transport conformance (W1): actual wire is the #496 RemoteControlEnvelopeGuard envelope, NOT ESRC1. Signature = Ed25519 (standard base64) over canonicalSigningPayload = BE32 field-count(7) + per-field BE32(len)+utf8 [requestId, timestampMs, nonce, keyId, action, targetNumber|'', payloadCanonicalJson]. Verified before dispatch; payloadCanonicalJson parsed only after verification.",
+      "required": [
+        "v",
+        "requestId",
+        "timestampMs",
+        "nonce",
+        "keyId",
+        "action",
+        "payloadCanonicalJson",
+        "signatureBase64"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Idempotency key (guard ledger keyed by requestId)."
+        },
+        "timestampMs": {
+          "type": "integer",
+          "description": "Epoch ms; server rejects |ts-now| > 60000 (app wiring)."
+        },
+        "nonce": {
+          "type": "string",
+          "description": "Per-request nonce, unseen within replay window per key."
+        },
+        "keyId": {
+          "type": "string",
+          "description": "Enrolled Ed25519 key id (X509 DER bytes server-side). Unknown key and bad signature return the same generic AUTH_REFUSED."
+        },
+        "action": {
+          "$ref": "#/definitions/actionName"
+        },
+        "targetNumber": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Dial target when action carries one; emergency targets refused before dispatch (EMERGENCY_NUMBER_BLOCKED)."
+        },
+        "payloadCanonicalJson": {
+          "type": "string",
+          "description": "Canonical JSON payload as a string (action-specific; see payload definitions). Parsed only after signature verification."
+        },
+        "signatureBase64": {
+          "type": "string",
+          "description": "Standard-base64 Ed25519 signature over canonicalSigningPayload (see description)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "wireResponse": {
+      "type": "object",
+      "required": [
+        "v",
+        "requestId"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "result": {
+          "description": "Present on success; shape depends on action (seen.get -> seenTree, action.* -> actionResult, session.status -> sessionStatus)."
+        },
+        "error": {
+          "$ref": "#/definitions/errorBody"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "result"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "errorBody": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "AUTH_REFUSED",
+            "REPLAY_REFUSED",
+            "STALE_TIMESTAMP",
+            "IDEMPOTENCY_CONFLICT",
+            "REF_NOT_FOUND",
+            "NOT_VISIBLE",
+            "NOT_ENABLED",
+            "EMERGENCY_NUMBER_BLOCKED",
+            "INVALID_PAYLOAD",
+            "UNSUPPORTED_ACTION",
+            "SESSION_IDLE_CLOSED",
+            "INTERNAL"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "Category text only; never stack traces, secrets or key material."
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "actionName": {
+      "type": "string",
+      "enum": [
+        "seen.get",
+        "action.tap",
+        "action.long_press",
+        "action.text",
+        "action.key",
+        "action.swipe",
+        "session.status",
+        "session.stop"
+      ]
+    },
+    "seenGetPayload": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "screen",
+            "full"
+          ],
+          "default": "screen",
+          "description": "screen = current screen/dialog stack; full = adds telemetry extension fields (registration/media/path) even when not visible."
+        },
+        "sinceRevision": {
+          "type": "string",
+          "description": "Optional; server may return notModified-style empty result when unchanged."
+        }
+      },
+      "additionalProperties": false
+    },
+    "actionPayload": {
+      "type": "object",
+      "required": [
+        "op"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "tap",
+            "long_press",
+            "text_input",
+            "key",
+            "swipe"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "Catalog id / testTag of the target node (required for tap/long_press/text_input/swipe)."
+        },
+        "value": {
+          "type": "string",
+          "description": "Text for text_input (IME-equivalent semantics path)."
+        },
+        "keyCode": {
+          "type": "string",
+          "description": "For key op: BACK, ENTER, DPAD_UP/DOWN/LEFT/RIGHT/CENTER, ESCAPE, TAB, or a DTMF digit."
+        },
+        "dtmf": {
+          "type": "string",
+          "pattern": "^[0-9*#A-D]$",
+          "description": "Single DTMF digit sent through the in-call keypad handler."
+        },
+        "fromRef": {
+          "type": "string"
+        },
+        "toRef": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "op": {
+              "enum": [
+                "tap",
+                "long_press"
+              ]
+            },
+            "ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref"
+          ]
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "text_input"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "key"
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "keyCode"
+              ]
+            },
+            {
+              "required": [
+                "dtmf"
+              ]
+            }
+          ]
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "swipe"
+            },
+            "fromRef": {
+              "type": "string"
+            },
+            "toRef": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "fromRef",
+            "toRef",
+            "direction"
+          ]
+        }
+      ],
+      "description": "Dispatch invokes the same semantics/ViewModel handler a finger tap invokes (after awaitIdle); destructive confirmations are tapped as actual on-screen elements \u2014 there is no confirm-bypass parameter. Dial/call targets resolving to an emergency number are refused with EMERGENCY_NUMBER_BLOCKED before dispatch."
+    },
+    "actionResult": {
+      "type": "object",
+      "required": [
+        "ok",
+        "revision"
+      ],
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "revision": {
+          "type": "string",
+          "description": "Screen revision after the action; poll seen.get with sinceRevision to await the change."
+        },
+        "ref": {
+          "type": "string"
+        },
+        "emergencyBlocked": {
+          "const": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "seenNode": {
+      "type": "object",
+      "required": [
+        "ref",
+        "role"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Catalog id == testTag when tagged; path ref only for interim untagged nodes."
+        },
+        "parentRef": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "description": "Compose semantics role: Button, Tab, Switch, TextField, Image, Text, Dialog, ..."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Current field/toggle/dialled value as shown."
+        },
+        "contentDescription": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stringResource": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "R.string.* name backing text/contentDescription, when known."
+        },
+        "resourceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Android resource id when available (uiautomator parity)."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "checked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "selected": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "focused": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "expanded": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "badge": {
+          "type": [
+            "string",
+            "integer",
+            "null"
+          ],
+          "description": "Unread/missed count badge as shown."
+        },
+        "errorText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bounds": {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "number"
+            },
+            "top": {
+              "type": "number"
+            },
+            "right": {
+              "type": "number"
+            },
+            "bottom": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false
+        },
+        "availableActions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "tap",
+              "long_press",
+              "swipe",
+              "text_input",
+              "dtmf",
+              "key"
+            ]
+          }
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/seenNode"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "seenTree": {
+      "type": "object",
+      "required": [
+        "v",
+        "revision",
+        "screen",
+        "dialogStack",
+        "nodes",
+        "call",
+        "accounts"
+      ],
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "revision": {
+          "type": "string"
+        },
+        "screen": {
+          "type": "string",
+          "description": "Route/screen name, e.g. main, dialer, recents, favorites, messages, settings, incall, incoming."
+        },
+        "tab": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dialogStack": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Open dialog/sheet ids, bottom-first."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/seenNode"
+          }
+        },
+        "call": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "incoming",
+                "outgoing",
+                "ringing",
+                "active",
+                "held",
+                "ended",
+                "error"
+              ]
+            },
+            "direction": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "incoming",
+                "outgoing",
+                null
+              ]
+            },
+            "remoteNumber": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "remoteName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lineLabel": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "engine": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "baresip | linphone | cellular | null"
+            },
+            "isVideo": {
+              "type": "boolean"
+            },
+            "muted": {
+              "type": "boolean"
+            },
+            "speaker": {
+              "type": "boolean"
+            },
+            "held": {
+              "type": "boolean"
+            },
+            "dtmfBuffer": {
+              "type": "string"
+            },
+            "durationSec": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": true
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "registration"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "engine": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "registration": {
+                "type": "string",
+                "enum": [
+                  "registered",
+                  "registering",
+                  "unregistered",
+                  "failed",
+                  "disabled"
+                ]
+              },
+              "lastRegisterError": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "notifications": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "incoming_call",
+                  "ongoing_call",
+                  "missed_call",
+                  "sms",
+                  "foreground_service",
+                  "push",
+                  "other"
+                ]
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "telemetry": {
+          "$ref": "#/definitions/telemetryExtension"
+        },
+        "session": {
+          "$ref": "#/definitions/sessionStatus"
+        }
+      },
+      "additionalProperties": true
+    },
+    "telemetryExtension": {
+      "type": "object",
+      "description": "Fields tests/lanes read today that the UI does not show (#489 telemetry-needs gaps). Every field optional; absence means the build/engine does not expose it yet \u2014 never a fabricated value.",
+      "properties": {
+        "registrationDetail": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Per-account SIP registration detail: expires, contact uri, last SIP response code/message, next retry."
+        },
+        "media": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "codec": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "codecDirection": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "srtp": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "off",
+                "on",
+                "crypto-negotiating",
+                "failed",
+                null
+              ]
+            },
+            "rtp": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "packetsSent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "packetsReceived": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "bytesSent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "bytesReceived": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "packetsLost": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "jitterMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "rttMs": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "pathProfile": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "inUse": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "socks": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "turn": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "relay": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "tailnet": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Embedded tsnet status: RUNNING/STARTING/NEEDS_LOGIN/STOPPED/ERROR (B2 amendment lifecycle)."
+            },
+            "nodeName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "via": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "direct | DERP(region) | none"
+            },
+            "peer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "telecom": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "TelecomManager-visible state replacing dumpsys telecom reads: connection state, capabilities, participant identity class (no fabricated numbers)."
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Default dialer / default SMS / call-screening role held booleans + request-in-flight."
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "foregroundServiceType": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "fgsStartError": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "serviceRecord": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "audio": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "modeAndRoute": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "ringerMode": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "streamState": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "bluetoothHeadset": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "policy": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "mediaSessionBt": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "role": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "holders": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "smsHolder": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "dialerSmsScreeningHolders": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "network": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "agentInfo": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "a11y": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "focusedNode": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "enabledServices": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "talkbackActive": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "app": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "packagePermissions": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "pageSize16k": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "nativeLibsLoaded": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "crash": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "processStart": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "device": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "telephonyRegistry": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "powered": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "dozeState": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "dbRows": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "prefsFiles": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "sip": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "legacyEnginePrefs": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "engineReady": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "protocolExchange": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "engineLogLine": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "call": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "teardownStats": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "intentHandled": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "dtmfRefusedOnHold": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "duplicateSuppressed": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "mediaEncryption": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "error": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "declineReason": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "rejectedDuplicate": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "audioState": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "audioRoute": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "ui": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "occluded": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "focusedWindow": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "keyguardOccluded": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "credentialsInLogs": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "tts": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "synthesis": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "notification": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "appRecords": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            },
+            "fullDump": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        },
+        "display": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "screenOffTimeout": {
+              "description": "Gap field from telemetry-needs.md; exposed by seen.get scope=full when the build provides it."
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "sessionStatus": {
+      "type": "object",
+      "required": [
+        "active"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "controllerLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Transport-derived identity only (tailnet node name or 'ADB (loopback)'); never client-supplied."
+        },
+        "transport": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "loopback",
+            "tsnet",
+            null
+          ]
+        },
+        "idleTimeoutSec": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "uiCatalog": {
+      "type": "object",
+      "required": [
+        "issue",
+        "slice",
+        "entryCount",
+        "entries"
+      ],
+      "properties": {
+        "issue": {
+          "const": "WikiSteve/EvenSteven#489"
+        },
+        "slice": {
+          "const": "A"
+        },
+        "base": {
+          "type": "string"
+        },
+        "areas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "area",
+              "entries"
+            ],
+            "properties": {
+              "area": {
+                "type": "string"
+              },
+              "entries": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "entryCount": {
+          "type": "integer"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "parent",
+              "kind",
+              "role",
+              "label",
+              "states",
+              "actions",
+              "codePath",
+              "codeRef",
+              "dataSource",
+              "dataRef",
+              "enginePaths",
+              "conditions",
+              "sourceRef"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "description": "Stable id == proposed Compose testTag."
+              },
+              "parent": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "label": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "codePath": {
+                "type": "string"
+              },
+              "codeRef": {
+                "type": "string",
+                "pattern": "\\.(kt|xml):\\d+"
+              },
+              "dataSource": {
+                "type": "string"
+              },
+              "dataRef": {
+                "type": "string",
+                "pattern": "\\.(kt|xml):\\d+"
+              },
+              "enginePaths": {
+                "type": "object",
+                "required": [
+                  "parity"
+                ],
+                "properties": {
+                  "baresip": {
+                    "type": "string"
+                  },
+                  "linphone": {
+                    "type": "string"
+                  },
+                  "parity": {
+                    "type": "string",
+                    "enum": [
+                      "identical",
+                      "baresip-only",
+                      "linphone-only",
+                      "cellular-only",
+                      "engine-neutral",
+                      "sip-only"
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              },
+              "conditions": {
+                "type": "string"
+              },
+              "sourceRef": {
+                "type": "string",
+                "pattern": "\\.(kt|xml):\\d+"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$comment": "definitions/ is kept as the canonical $ref target above (arch-core B2 envelope); consumers validating with draft 2020-12 should resolve definitions/* directly."
+}
