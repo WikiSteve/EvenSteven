@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
+import fcntl
+import glob
 import hashlib
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -366,54 +370,132 @@ def parse_tailnet_target(target: str, default_port: int) -> tuple[str, int]:
     return (target, default_port)
 
 
-def send_request(
-    *,
-    serial: str | None,
-    device_port: int,
-    tailnet: str | None,
-    timeout: float,
-    envelope: dict,
-) -> dict:
-    """Send envelope frame and read response frame. Handles transport lifecycle."""
-    frame = encode_frame(envelope)
-    forward_spec = None
-    sock = None
-    try:
-        if tailnet:
-            host, port = parse_tailnet_target(tailnet, device_port)
-        else:
-            host, port, forward_spec = adb_forward(serial, device_port)
-        sock = socket.create_connection((host, port), timeout=timeout)
-        sock.settimeout(timeout)
-        sock.sendall(frame)
-        resp = read_frame(sock, timeout=timeout)
-        return resp
-    except socket.timeout as e:
-        raise RuntimeError(f"timeout after {timeout}s talking to {host}:{port}") from e
-    except ConnectionRefusedError as e:
-        hint = "" if tailnet else " (is the on-device server running? adb forward target tcp:%d)" % device_port
-        raise RuntimeError(f"connection refused to {host}:{port}{hint}") from e
-    except OSError as e:
-        hint = "" if tailnet else " (adb-forward transport; check device/serial and server)"
-        raise RuntimeError(f"transport error: {e}{hint}") from e
-    finally:
-        if sock is not None:
-            try:
-                sock.close()
-            except Exception:
-                pass
-        if forward_spec is not None:
-            try:
-                adb_forward_remove(serial, forward_spec)
-            except Exception:
-                pass
 
-# ---------------------------------------------------------------------------
-# Key management
-# ---------------------------------------------------------------------------
+
 
 DEFAULT_DEVICE_PORT = 8477
 DEFAULT_TIMEOUT = 15.0
+DEFAULT_REGISTRY_ENV = "ES_REMOTE_DEVICES"
+DEFAULT_PHONE_LOCK_DIR_ENV = "ES_REMOTE_PHONE_LOCK_DIR"
+DEFAULT_BOARD_ENV = "ES_REMOTE_BOARD"
+DEFAULT_SEATSSH_ENV = "ES_REMOTE_SEATSSH"
+DEFAULT_PHONE_VIA_ENV = "ES_PHONE_VIA"
+
+DEFAULT_DEVICES = {
+    "s20": {"kind": "phone", "serial": "RFCNA0CM7LY", "tailnet": "100.103.108.83:5555", "lan": "192.168.100.129:5555"},
+    "s25": {"kind": "phone", "serial": "R5CY32VV7HB", "tailnet": "100.109.232.73:5555", "lan": "192.168.100.196:5555"},
+    "emu5570": {"kind": "emulator", "vm": 134, "serial": "emulator-5570"},
+    "emu5580": {"kind": "emulator", "vm": 141, "serial": "emulator-5580"},
+    "emu5560": {"kind": "emulator", "vm": 136, "serial": "emulator-5560"},
+    "emu5590": {"kind": "emulator", "vm": 142, "serial": "emulator-5590"},
+    "emu5592": {"kind": "emulator", "vm": 142, "serial": "emulator-5592"},
+    "emu5594": {"kind": "emulator", "vm": 142, "serial": "emulator-5594"},
+}
+# Serial aliases accepted as --device names (passthrough to same entry).
+_EMULATOR_SERIAL_ALIASES = {
+    "emulator-5570": "emu5570",
+    "emulator-5580": "emu5580",
+    "emulator-5560": "emu5560",
+    "emulator-5590": "emu5590",
+    "emulator-5592": "emu5592",
+    "emulator-5594": "emu5594",
+}
+
+
+class DeviceClaimedError(RuntimeError):
+    def __init__(self, name: str, detail: str):
+        super().__init__(detail)
+        self.name = name
+        self.detail = detail
+
+
+class DeviceResolutionError(RuntimeError):
+    pass
+
+
+class UnknownDeviceError(DeviceResolutionError):
+    pass
+
+
+def default_registry_path() -> Path:
+    env = os.environ.get(DEFAULT_REGISTRY_ENV)
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".config" / "es-remote" / "devices.json"
+
+
+def _registry_is_valid_name(name: str) -> bool:
+    import re
+    return bool(re.fullmatch(r"[a-z0-9-]{2,30}", name))
+
+
+def _validate_hostport(hostport: str) -> tuple[str, int]:
+    host, port_s = parse_tailnet_target(hostport, -1)
+    if port_s <= 0 or port_s > 65535:
+        raise ValueError(f"invalid host:port: {hostport!r}")
+    if not host:
+        raise ValueError(f"invalid host:port: {hostport!r}")
+    return host, port_s
+
+
+def load_registry(path: Path | None = None) -> dict:
+    '''Return merged registry: DEFAULT_DEVICES under file entries (file wins per-name).'''
+    reg_path = path or default_registry_path()
+    devices: dict[str, dict] = {name: dict(entry) for name, entry in DEFAULT_DEVICES.items()}
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        data = None
+    except Exception as e:
+        raise RuntimeError(f"failed to read device registry {reg_path}: {e}") from e
+    if isinstance(data, dict):
+        raw = data.get("devices")
+        if isinstance(raw, dict):
+            for name, entry in raw.items():
+                if isinstance(name, str) and isinstance(entry, dict):
+                    devices[name] = dict(entry)
+    return {"devices": devices}
+
+
+def save_registry(registry: dict, path: Path | None = None) -> Path:
+    '''Atomically save registry (only file-level structure) with mode 0600.'''
+    reg_path = path or default_registry_path()
+    reg_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = reg_path.with_suffix(reg_path.suffix + ".tmp")
+    data = json.dumps(registry, indent=2, sort_keys=True) + "\n"
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except Exception:
+            pass
+        raise
+    os.replace(str(tmp), str(reg_path))
+    os.chmod(str(reg_path), 0o600)
+    return reg_path
+
+
+def load_file_registry(path: Path | None = None) -> dict:
+    '''Load only the on-disk registry (no DEFAULT_DEVICES merge).'''
+    reg_path = path or default_registry_path()
+    try:
+        data = json.loads(reg_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"devices": {}}
+    except Exception as e:
+        raise RuntimeError(f"failed to read device registry {reg_path}: {e}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("devices"), dict):
+        return {"devices": {}}
+    out = {}
+    for name, entry in data["devices"].items():
+        if isinstance(name, str) and isinstance(entry, dict):
+            out[name] = dict(entry)
+    return {"devices": out}
 
 
 def default_key_path() -> Path:
@@ -422,6 +504,497 @@ def default_key_path() -> Path:
         return Path(env).expanduser()
     return Path.home() / ".config" / "es-remote" / "key.json"
 
+def _send_frame_to(host: str, port: int, timeout: float, envelope: dict, *, hint: str = "") -> dict:
+    frame = encode_frame(envelope)
+    sock = None
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+        sock.settimeout(timeout)
+        sock.sendall(frame)
+        return read_frame(sock, timeout=timeout)
+    except socket.timeout as e:
+        raise RuntimeError(f"timeout after {timeout}s talking to {host}:{port}") from e
+    except ConnectionRefusedError as e:
+        raise RuntimeError(f"connection refused to {host}:{port}{hint}") from e
+    except OSError as e:
+        raise RuntimeError(f"transport error: {e}{hint}") from e
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+
+def send_request(
+    *,
+    serial: str | None = None,
+    device_port: int = DEFAULT_DEVICE_PORT,
+    tailnet: str | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+    envelope: dict,
+    host: str | None = None,
+    port: int | None = None,
+) -> dict:
+    """Send envelope frame and read response frame. Handles transport lifecycle.
+
+    Direct mode: host+port given (or tailnet). Adb mode: serial+device_port.
+    """
+    if tailnet and not host:
+        host, port = parse_tailnet_target(tailnet, device_port)
+    if host and port is not None:
+        return _send_frame_to(host, int(port), timeout, envelope)
+    forward_spec = None
+    try:
+        fwd_host, fwd_port, forward_spec = adb_forward(serial, device_port)
+        return _send_frame_to(
+            fwd_host, fwd_port, timeout, envelope,
+            hint=" (is the on-device server running? adb forward target tcp:%d)" % device_port,
+        )
+    finally:
+        if forward_spec is not None:
+            try:
+                adb_forward_remove(serial, forward_spec)
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------------------
+# Device registry / resolution / board claims / sessions
+# ---------------------------------------------------------------------------
+
+
+def _run_cmd(cmd: list[str], *, timeout: float, capture: bool = True) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=capture, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        return subprocess.CompletedProcess(cmd, 124, stdout=(e.stdout or "") if isinstance(e.stdout, str) else "", stderr=(e.stderr or "") if isinstance(e.stderr, str) else "timeout")
+    except FileNotFoundError as e:
+        return subprocess.CompletedProcess(cmd, 127, stdout="", stderr=str(e))
+
+
+def _adb_devices_lines() -> list[str]:
+    proc = _run_cmd(["adb", "devices"], timeout=10)
+    if proc.returncode != 0:
+        return []
+    return (proc.stdout or "").splitlines()
+
+
+def _adb_has_device(serial: str) -> bool:
+    needle = f"{serial}\tdevice"
+    needle2 = f"{serial} device"
+    for line in _adb_devices_lines():
+        s = line.strip()
+        if s == needle or s == needle2 or (s.startswith(serial) and s.endswith("\tdevice")):
+            return True
+    return False
+
+
+def _log_tailnet_failure(name: str, detail: str) -> None:
+    try:
+        log_path = Path.home() / ".local" / "state" / "es-phone-tailnet-failures.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {name} {detail}\n")
+    except Exception:
+        pass
+
+
+def _adb_try_serial(serial: str, *, timeout_connect: float = 15, timeout_shell: float = 10) -> bool:
+    if not serial:
+        return False
+    if not _adb_has_device(serial):
+        _run_cmd(["adb", "disconnect", serial], timeout=5)
+        proc = _run_cmd(["adb", "connect", serial], timeout=timeout_connect)
+        if proc.returncode != 0:
+            return False
+    probe = _run_cmd(["adb", "-s", serial, "shell", "true"], timeout=timeout_shell)
+    return probe.returncode == 0
+
+
+def _repair_tailscale_via(serial: str) -> None:
+    cmd = [
+        "adb", "-s", serial, "shell",
+        "dumpsys deviceidle whitelist +com.tailscale.ipn >/dev/null; "
+        "cmd appops set com.tailscale.ipn RUN_ANY_IN_BACKGROUND allow; "
+        "am start -n com.tailscale.ipn/.MainActivity >/dev/null 2>&1; "
+        "input keyevent KEYCODE_WAKEUP",
+    ]
+    _run_cmd(cmd, timeout=15)
+
+
+def resolve_phone_serial(name: str, entry: dict) -> str:
+    """Resolve a phone device entry to a working adb serial/hostport.
+
+    Faithful to es-phone pick() spec in task.
+    """
+    serial = str(entry.get("serial") or "")
+    tailnet = str(entry.get("tailnet") or "")
+    lan = str(entry.get("lan") or "")
+    via = os.environ.get(DEFAULT_PHONE_VIA_ENV, "").strip().lower()
+    if via == "usb":
+        if _adb_try_serial(serial):
+            return serial
+        return serial
+    if via == "lan":
+        if lan and _adb_try_serial(lan):
+            return lan
+        return lan or serial
+    if tailnet and _adb_try_serial(tailnet):
+        return tailnet
+    if tailnet:
+        _log_tailnet_failure(name, f"tailnet unreachable: {tailnet}")
+    for alt in (lan, serial):
+        if not alt:
+            continue
+        if _adb_try_serial(alt):
+            if tailnet:
+                _repair_tailscale_via(alt)
+                time.sleep(8)
+                if _adb_try_serial(tailnet):
+                    return tailnet
+            return alt
+    return serial or lan or tailnet
+
+
+def default_phone_lock_dir() -> Path:
+    env = os.environ.get(DEFAULT_PHONE_LOCK_DIR_ENV)
+    if env:
+        return Path(env).expanduser()
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(f"/run/user/{uid}/es-phone")
+
+
+@contextlib.contextmanager
+def phone_lock(name: str):
+    """Exclusive flock on per-phone lock file. Raises DeviceClaimedError if held."""
+    lock_dir = default_phone_lock_dir()
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / f"{name}.lock"
+    who_path = lock_dir / f"{name}.who"
+    f = open(lock_path, "a+", encoding="utf-8")
+    try:
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            holder = ""
+            try:
+                holder = who_path.read_text(encoding="utf-8").strip()
+            except Exception:
+                holder = "unknown-holder"
+            raise DeviceClaimedError(name, f"phone lock held for {name}: {holder}") from e
+        try:
+            who_path.write_text(f"pid={os.getpid()} host={socket.gethostname()}\n", encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            yield lock_path
+        finally:
+            try:
+                who_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+            try:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+    finally:
+        try:
+            f.close()
+        except Exception:
+            pass
+
+
+def find_seatssh() -> str | None:
+    env = os.environ.get(DEFAULT_SEATSSH_ENV)
+    if env:
+        p = Path(env).expanduser()
+        return str(p) if p.exists() else None
+    matches = sorted(glob.glob(str(Path.home() / "development" / "tmp" / "claude-shared-*" / "merge-helper" / "seatssh")))
+    if matches:
+        return matches[0]
+    return shutil.which("seatssh")
+
+
+def find_board_path(seatssh_path: str | None = None) -> Path | None:
+    env = os.environ.get(DEFAULT_BOARD_ENV)
+    if env:
+        p = Path(env).expanduser()
+        return p if p.exists() else None
+    if seatssh_path:
+        cand = Path(seatssh_path).resolve().parent / "board.md"
+        if cand.exists():
+            return cand
+    for m in sorted(glob.glob(str(Path.home() / "development" / "tmp" / "claude-shared-*" / "merge-helper" / "board.md"))):
+        p = Path(m)
+        if p.exists():
+            return p
+    return None
+
+
+def board_claims(board_path: Path | None) -> dict[str, str]:
+    """Parse board.md CLAIM lines. Latest CLAIM per token wins. RELEASE clears token."""
+    claims: dict[str, str] = {}
+    if board_path is None:
+        return claims
+    try:
+        lines = board_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except Exception:
+        return claims
+    for line in lines:
+        s = line.strip()
+        for kind in ("CLAIM", "RELEASE"):
+            prefix = kind + " "
+            if s.startswith(prefix):
+                rest = s[len(prefix):]
+                token = ""
+                for ch in rest:
+                    if ch.isalnum() or ch in ".-_":
+                        token += ch
+                    else:
+                        break
+                if token:
+                    if kind == "RELEASE":
+                        claims.pop(token, None)
+                        claims.pop(token.lower(), None)
+                    else:
+                        claims[token] = s
+                        claims[token.lower()] = s
+                break
+    return claims
+
+
+def board_claim_for_device(name: str, entry: dict, board_path: Path | None) -> str | None:
+    claims = board_claims(board_path)
+    kind = entry.get("kind")
+    tokens = [name, str(name).lower()]
+    serial = str(entry.get("serial") or "")
+    if serial:
+        tokens += [serial, serial.lower()]
+    if kind == "emulator":
+        vm = entry.get("vm")
+        if vm is not None:
+            tokens += [f"VM{vm}", f"vm{vm}", str(vm)]
+    for t in tokens:
+        if t and t in claims:
+            return claims[t]
+    return None
+
+
+def _pick_free_local_port() -> int:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+    finally:
+        s.close()
+
+
+def _wait_for_port(host: str, port: int, timeout: float) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def parse_forward_port(stdout: str) -> int:
+    # adb forward tcp:0 ... prints the allocated port; take last integer token.
+    for tok in reversed((stdout or "").strip().split()):
+        tok = tok.strip()
+        if tok.isdigit():
+            return int(tok)
+    raise RuntimeError(f"could not parse adb forward port from output: {stdout!r}")
+
+
+def build_emulator_tunnel_argv(*, kh: str, vm: int, local_port: int, vm_forward_port: int) -> list[str]:
+    return [
+        "ssh",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=yes",
+        "-o", f"UserKnownHostsFile={kh}",
+        "-o", f"ProxyCommand=ssh -S /run/user/1000/pve-health-transport.sock -oProxyCommand=false -W 127.0.0.1:22{vm} root@pve",
+        "-p", f"22{vm}",
+        "-N",
+        "-L", f"{local_port}:{vm_forward_port}",
+        "androidlab@127.0.0.1",
+    ]
+
+
+class DeviceSession:
+    def __init__(self, *, name: str, kind: str, serial: str | None = None, host: str | None = None, port: int | None = None,
+                 tunnel_proc: subprocess.Popen | None = None, forward_cleanup: list[list[str]] | None = None,
+                 lock_cm=None):
+        self.name = name
+        self.kind = kind
+        self.serial = serial
+        self.host = host
+        self.port = port
+        self.tunnel_proc = tunnel_proc
+        self.forward_cleanup = forward_cleanup or []
+        self.lock_cm = lock_cm
+        self.closed = False
+
+    @property
+    def direct(self) -> bool:
+        return self.host is not None and self.port is not None
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        if self.tunnel_proc is not None:
+            try:
+                self.tunnel_proc.terminate()
+            except Exception:
+                pass
+            try:
+                self.tunnel_proc.wait(timeout=3)
+            except Exception:
+                try:
+                    self.tunnel_proc.kill()
+                except Exception:
+                    pass
+                try:
+                    self.tunnel_proc.wait(timeout=2)
+                except Exception:
+                    pass
+        for cmd in self.forward_cleanup:
+            try:
+                _run_cmd(cmd, timeout=10)
+            except Exception:
+                pass
+        if self.lock_cm is not None:
+            try:
+                self.lock_cm.__exit__(None, None, None)
+            except Exception:
+                pass
+
+
+def resolve_emulator_session(name: str, entry: dict, *, timeout: float) -> DeviceSession:
+    seatssh = find_seatssh()
+    if not seatssh:
+        raise DeviceResolutionError("seatssh not found (set ES_REMOTE_SEATSSH or install in PATH)")
+    vm = entry.get("vm")
+    serial = str(entry.get("serial") or name)
+    if vm is None:
+        raise DeviceResolutionError(f"emulator entry {name!r} missing vm")
+    vm = int(vm)
+    kh = str(Path(seatssh).resolve().parent / "kh" / str(vm))
+    if not Path(kh).exists():
+        raise DeviceResolutionError(f"known_hosts file not found for VM{vm}: {kh}")
+
+    fwd_cmd = [seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} forward tcp:0 tcp:{int(DEFAULT_DEVICE_PORT)}"]
+    proc = _run_cmd(fwd_cmd, timeout=30)
+    if proc.returncode != 0:
+        msg = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()
+        raise DeviceResolutionError(f"emulator forward failed for {name} (VM{vm}): {msg[:400]}")
+    try:
+        vm_forward_port = parse_forward_port(proc.stdout or "")
+    except Exception as e:
+        raise DeviceResolutionError(f"could not parse emulator forward port for {name}: {e}") from e
+
+    local_port = _pick_free_local_port()
+    argv = build_emulator_tunnel_argv(kh=kh, vm=vm, local_port=local_port, vm_forward_port=vm_forward_port)
+    tunnel = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        if not _wait_for_port("127.0.0.1", local_port, timeout=min(10.0, max(2.0, timeout))):
+            err = ""
+            try:
+                _, stderr = tunnel.communicate(timeout=0.2)
+                err = (stderr or "").strip()
+            except Exception:
+                err = ""
+            raise DeviceResolutionError(f"ssh tunnel did not become ready for {name} (local {local_port} -> vm {vm_forward_port}): {err[:300]}")
+    except Exception:
+        try:
+            tunnel.terminate()
+            tunnel.wait(timeout=2)
+        except Exception:
+            try:
+                tunnel.kill()
+            except Exception:
+                pass
+        _run_cmd([seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} forward --remove tcp:{vm_forward_port}"], timeout=10)
+        raise
+
+    cleanup = [[seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} forward --remove tcp:{vm_forward_port}"]]
+    return DeviceSession(name=name, kind="emulator", serial=serial, host="127.0.0.1", port=local_port, tunnel_proc=tunnel, forward_cleanup=cleanup)
+
+
+def _is_raw_serial_device(name: str) -> bool:
+    if ":" in name:
+        return True
+    return False
+
+
+def resolve_named_device(name: str, *, force: bool, for_conformance: bool, timeout: float) -> tuple[DeviceSession, dict]:
+    """Resolve --device NAME to a DeviceSession. Caller must close session."""
+    registry = load_registry()
+    devices = registry.get("devices", {})
+    seatssh = find_seatssh()
+    board = find_board_path(seatssh)
+
+    entry = devices.get(name)
+    canonical = name
+    if entry is None and name in _EMULATOR_SERIAL_ALIASES:
+        canonical = _EMULATOR_SERIAL_ALIASES[name]
+        entry = devices.get(canonical)
+
+    if entry is None:
+        if ":" in name and not name.startswith("vm"):
+            try:
+                host, port = _validate_hostport(name)
+                sess = DeviceSession(name=name, kind="raw", serial=name, host=host, port=port)
+                return sess, {"kind": "raw", "hostport": name}
+            except Exception:
+                pass
+        if name.startswith("emulator-") or _adb_has_device(name) or any(ch.isupper() for ch in name) or "." in name or "_" in name:
+            sess = DeviceSession(name=name, kind="raw", serial=name)
+            return sess, {"kind": "raw", "serial": name}
+        known = ", ".join(sorted(devices.keys()))
+        raise UnknownDeviceError(f"unknown device {name!r}. Known: {known}")
+
+    kind = str(entry.get("kind") or "")
+    claim = board_claim_for_device(canonical, entry, board)
+    if claim and not force:
+        raise DeviceClaimedError(canonical, f"device claimed: {claim}")
+    if claim and force:
+        print(f"warning: overriding board claim for {canonical}: {claim}", file=sys.stderr)
+
+    if kind == "phone":
+        lock_cm = phone_lock(canonical)
+        lock_cm.__enter__()
+        try:
+            resolved_serial = resolve_phone_serial(canonical, entry)
+            sess = DeviceSession(name=canonical, kind="phone", serial=resolved_serial, lock_cm=lock_cm)
+            lock_cm = None
+            return sess, dict(entry)
+        finally:
+            if lock_cm is not None:
+                try:
+                    lock_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+
+    if kind == "emulator":
+        sess = resolve_emulator_session(canonical, entry, timeout=timeout)
+        return sess, dict(entry)
+
+    if kind == "rtl":
+        hostport = str(entry.get("hostport") or "")
+        if not hostport:
+            raise DeviceResolutionError(f"rtl entry {canonical!r} missing hostport")
+        _validate_hostport(hostport)
+        _run_cmd(["adb", "connect", hostport], timeout=10)
+        host, port = parse_tailnet_target(hostport, DEFAULT_DEVICE_PORT)
+        sess = DeviceSession(name=canonical, kind="rtl", serial=hostport, host=host, port=port)
+        return sess, dict(entry)
+
+    raise DeviceResolutionError(f"unsupported device kind {kind!r} for {canonical!r}")
 
 def load_key(path: Path) -> dict:
     try:
@@ -614,7 +1187,14 @@ def _print_result(obj: object) -> None:
     print(json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False))
 
 
-def _do_request(args: argparse.Namespace, *, action: str, target_number: str | None, payload_obj: object) -> int:
+def _request_transport_kwargs(args: argparse.Namespace, session: DeviceSession | None = None) -> dict:
+    if session is not None and session.direct:
+        return {"host": session.host, "port": session.port, "device_port": args.device_port, "timeout": float(args.timeout), "tailnet": None, "serial": None}
+    serial = session.serial if (session is not None and session.serial) else args.serial
+    return {"serial": serial, "device_port": args.device_port, "tailnet": args.tailnet, "timeout": float(args.timeout)}
+
+
+def _do_request(args: argparse.Namespace, *, action: str, target_number: str | None, payload_obj: object, session: DeviceSession | None = None) -> int:
     key_path = Path(args.key).expanduser() if args.key else default_key_path()
     try:
         key = load_key(key_path)
@@ -636,13 +1216,7 @@ def _do_request(args: argparse.Namespace, *, action: str, target_number: str | N
     )
 
     try:
-        resp = send_request(
-            serial=args.serial,
-            device_port=args.device_port,
-            tailnet=args.tailnet,
-            timeout=float(args.timeout),
-            envelope=envelope,
-        )
+        resp = send_request(envelope=envelope, **_request_transport_kwargs(args, session))
     except RuntimeError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -690,11 +1264,11 @@ def _do_request(args: argparse.Namespace, *, action: str, target_number: str | N
 
 def cmd_ping(args: argparse.Namespace) -> int:
     # Schema actionName enum has no "ping"; session.status is its liveness form.
-    return _do_request(args, action="session.status", target_number=None, payload_obj={})
+    return _do_request(args, action="session.status", target_number=None, payload_obj={}, session=getattr(args, '_session', None))
 
 
 def cmd_seen(args: argparse.Namespace) -> int:
-    return _do_request(args, action="seen.get", target_number=None, payload_obj={})
+    return _do_request(args, action="seen.get", target_number=None, payload_obj={}, session=getattr(args, '_session', None))
 
 
 def cmd_act(args: argparse.Namespace) -> int:
@@ -718,13 +1292,13 @@ def cmd_act(args: argparse.Namespace) -> int:
     else:
         print(f"error: unknown act op: {op}", file=sys.stderr)
         return 2
-    return _do_request(args, action=action, target_number=None, payload_obj=payload)
+    return _do_request(args, action=action, target_number=None, payload_obj=payload, session=getattr(args, '_session', None))
 
 
 def cmd_dial(args: argparse.Namespace) -> int:
     number = args.number
     # Client does NOT block emergency numbers; server is the blocker (per task).
-    return _do_request(args, action="dial", target_number=number, payload_obj={"number": number})
+    return _do_request(args, action="dial", target_number=number, payload_obj={"number": number}, session=getattr(args, '_session', None))
 
 
 def cmd_raw(args: argparse.Namespace) -> int:
@@ -744,7 +1318,7 @@ def cmd_raw(args: argparse.Namespace) -> int:
     except Exception as e:
         print(f"error: payload not JSON-canonicalizable: {e}", file=sys.stderr)
         return 2
-    return _do_request(args, action=args.action, target_number=args.target, payload_obj=payload_obj)
+    return _do_request(args, action=args.action, target_number=args.target, payload_obj=payload_obj, session=getattr(args, '_session', None))
 
 # ---------------------------------------------------------------------------
 # Argument parser / main
@@ -757,6 +1331,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="Host CLI for EvenSteven #489 remote control (signed envelope over adb/tailnet).",
     )
     p.add_argument("--serial", "-s", help="adb serial (passed as adb -s)")
+    p.add_argument("--device", "-d", help="Named device from registry (or raw serial/host:port). Mutually exclusive with --serial/--tailnet.")
+    p.add_argument("--force-device", action="store_true", help="Override board-claim refusal (prints warning)")
     p.add_argument("--key", help="Path to key.json (default: $ES_REMOTE_KEY or ~/.config/es-remote/key.json)")
     p.add_argument("--device-port", type=int, default=DEFAULT_DEVICE_PORT, help=f"Device TCP port (default: {DEFAULT_DEVICE_PORT})")
     p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help=f"Timeout seconds (default: {DEFAULT_TIMEOUT})")
@@ -813,6 +1389,21 @@ def build_parser() -> argparse.ArgumentParser:
     cf.add_argument("--allow-emergency-probe", action="store_true", help="allow signed emergency-dial probe case (fake/emulator only; default skip)")
     cf.set_defaults(func=cmd_conformance)
 
+    dv = sub.add_parser("devices", help="List known devices and their status")
+    dv.add_argument("--no-probe", action="store_true", help="Skip network/adb probes (fast)")
+    dv.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    dv.set_defaults(func=cmd_devices)
+
+    rtl = sub.add_parser("rtl", help="Manage RTL (remote test lab) device entries")
+    rtl_sub = rtl.add_subparsers(dest="rtl_cmd", required=True)
+    rtl_add = rtl_sub.add_parser("add", help="Add/update an RTL device entry in the registry file")
+    rtl_add.add_argument("name", help="Device name (^[a-z0-9-]{2,30}$)")
+    rtl_add.add_argument("hostport", help="HOST:PORT")
+    rtl_add.set_defaults(func=cmd_rtl_add)
+    rtl_rm = rtl_sub.add_parser("rm", help="Remove an RTL device entry from the registry file")
+    rtl_rm.add_argument("name", help="Device name")
+    rtl_rm.set_defaults(func=cmd_rtl_rm)
+
     return p
 
 
@@ -833,18 +1424,29 @@ def cmd_conformance(args: argparse.Namespace) -> int:
         "--seen-repeat", str(args.seen_repeat),
         "--timeout", str(args.timeout),
     ]
+    # Session from --device takes precedence for transport.
+    session = getattr(args, "_session", None)
     if args.host:
         argv += ["--host", args.host]
     if args.port is not None:
         argv += ["--port", str(args.port)]
+    if session is not None:
+        if session.direct and session.host and session.port:
+            # direct TCP mode (emulator tunnel / rtl)
+            # Only override if not explicitly provided.
+            if not args.host:
+                argv += ["--host", session.host, "--port", str(session.port)]
+        elif session.serial:
+            if not args.adb_serial and not args.serial:
+                argv += ["--adb-serial", session.serial]
     serial = args.adb_serial or args.serial
-    if serial:
+    if serial and "--adb-serial" not in argv:
         argv += ["--adb-serial", serial]
     if args.schema:
         argv += ["--schema", args.schema]
     if getattr(args, "allow_emergency_probe", False):
         argv += ["--allow-emergency-probe"]
-    if args.tailnet and not args.host:
+    if args.tailnet and not args.host and "--host" not in argv:
         host_port = args.tailnet.rsplit(":", 1)
         if len(host_port) == 2 and host_port[1].isdigit():
             argv += ["--host", host_port[0], "--port", host_port[1]]
@@ -863,11 +1465,907 @@ def cmd_conformance(args: argparse.Namespace) -> int:
         sys.argv = old_argv
 
 
+def _device_route(entry: dict) -> str:
+    kind = entry.get("kind")
+    if kind == "phone":
+        parts = []
+        for k in ("serial", "tailnet", "lan"):
+            if entry.get(k):
+                parts.append(f"{k}={entry[k]}")
+        return " ".join(parts)
+    if kind == "emulator":
+        return f"vm={entry.get('vm')} serial={entry.get('serial')}"
+    if kind == "rtl":
+        return f"hostport={entry.get('hostport')}"
+    return json.dumps(entry, sort_keys=True, ensure_ascii=False)
+
+
+def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
+    kind = str(entry.get("kind") or "")
+    info: dict[str, object] = {"name": name, "kind": kind, "route": _device_route(entry), "reachable": False, "app_version": None, "api": "no-probe", "claim": None}
+    seatssh = find_seatssh()
+    board = find_board_path(seatssh)
+    info["claim"] = board_claim_for_device(name, entry, board)
+    if kind == "phone":
+        serial = str(entry.get("serial") or "")
+        # quick adb devices check for the known serial; also try tailnet/lan presence
+        reachable = False
+        used = serial
+        for cand in [entry.get("tailnet"), entry.get("lan"), serial]:
+            if cand and _adb_has_device(str(cand)):
+                reachable = True
+                used = str(cand)
+                break
+        info["reachable"] = reachable
+        if reachable and used:
+            proc = _run_cmd(["adb", "-s", used, "shell", "dumpsys", "package", "org.evensteven.phone"], timeout=10)
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if line.startswith("versionName="):
+                    info["app_version"] = line.split("=", 1)[1]
+                    break
+        # lock holder
+        lock_path = default_phone_lock_dir() / f"{name}.lock"
+        who_path = default_phone_lock_dir() / f"{name}.who"
+        if lock_path.exists():
+            try:
+                with open(lock_path, "a+", encoding="utf-8") as f:
+                    try:
+                        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+                    except BlockingIOError:
+                        try:
+                            info["claim"] = info["claim"] or f"phone-lock:{who_path.read_text(encoding='utf-8').strip()}"
+                        except Exception:
+                            info["claim"] = info["claim"] or "phone-lock:held"
+            except Exception:
+                pass
+        return info
+    if kind == "emulator":
+        serial = str(entry.get("serial") or "")
+        vm = entry.get("vm")
+        reachable = False
+        if seatssh and vm is not None:
+            kh = str(Path(seatssh).resolve().parent / "kh" / str(vm))
+            if Path(kh).exists():
+                proc = _run_cmd([seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} get-state"], timeout=10)
+                out = ((proc.stdout or "") + (proc.stderr or "")).lower()
+                reachable = proc.returncode == 0 and "device" in out
+                info["reachable"] = reachable
+                if reachable:
+                    proc2 = _run_cmd([seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} shell dumpsys package org.evensteven.phone"], timeout=10)
+                    for line in (proc2.stdout or "").splitlines():
+                        line = line.strip()
+                        if line.startswith("versionName="):
+                            info["app_version"] = line.split("=", 1)[1]
+                            break
+        return info
+    if kind == "rtl":
+        hostport = str(entry.get("hostport") or "")
+        info["reachable"] = _adb_has_device(hostport)
+        if info["reachable"]:
+            proc = _run_cmd(["adb", "-s", hostport, "shell", "dumpsys", "package", "org.evensteven.phone"], timeout=10)
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if line.startswith("versionName="):
+                    info["app_version"] = line.split("=", 1)[1]
+                    break
+        return info
+    return info
+
+
+def cmd_devices(args: argparse.Namespace) -> int:
+    registry = load_registry()
+    devices = registry.get("devices", {})
+    rows = []
+    for name in sorted(devices.keys()):
+        entry = devices[name]
+        if args.no_probe:
+            row = {
+                "name": name,
+                "kind": entry.get("kind"),
+                "route": _device_route(entry),
+                "reachable": None,
+                "app_version": None,
+                "api": "skipped",
+                "claim": board_claim_for_device(name, entry, find_board_path(find_seatssh())),
+            }
+        else:
+            row = _probe_device(name, entry, timeout=float(args.timeout))
+        rows.append(row)
+    if args.json:
+        print(json.dumps({"devices": rows}, indent=2, sort_keys=True, ensure_ascii=False))
+        return 0
+    # human table
+    headers = ["name", "kind", "reachable", "claim", "app_version", "route"]
+    table = []
+    for r in rows:
+        table.append({k: ("" if r.get(k) is None else str(r.get(k))) for k in headers})
+    widths = {h: len(h) for h in headers}
+    for r in table:
+        for h in headers:
+            widths[h] = max(widths[h], len(r.get(h, "")))
+    fmt = "  ".join("{:" + str(widths[h]) + "}" for h in headers)
+    print(fmt.format(*headers))
+    for r in table:
+        print(fmt.format(*(r.get(h, "") for h in headers)))
+    return 0
+
+
+def cmd_rtl_add(args: argparse.Namespace) -> int:
+    name = args.name
+    hostport = args.hostport
+    if not _registry_is_valid_name(name):
+        print(f"error: invalid device name {name!r} (expected ^[a-z0-9-]{{2,30}}$)", file=sys.stderr)
+        return 2
+    try:
+        _validate_hostport(hostport)
+    except Exception as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    reg = load_file_registry()
+    reg.setdefault("devices", {})[name] = {"kind": "rtl", "hostport": hostport}
+    path = save_registry(reg)
+    # best-effort connect
+    _run_cmd(["adb", "connect", hostport], timeout=10)
+    print(f"added rtl device {name} -> {hostport} in {path}")
+    return 0
+
+
+def cmd_rtl_rm(args: argparse.Namespace) -> int:
+    name = args.name
+    reg = load_file_registry()
+    devices = reg.setdefault("devices", {})
+    if name not in devices:
+        print(f"error: rtl/device {name!r} not found in registry file", file=sys.stderr)
+        return 2
+    entry = devices.get(name) or {}
+    if entry.get("kind") != "rtl":
+        print(f"error: refusing to remove non-rtl or builtin entry {name!r} from file registry", file=sys.stderr)
+        return 2
+    del devices[name]
+    path = save_registry(reg)
+    print(f"removed rtl device {name} from {path}")
+    return 0
+
+
+def _dispatch_with_session(args: argparse.Namespace) -> int:
+    session = None
+    try:
+        if getattr(args, "device", None):
+            if args.serial or args.tailnet:
+                print("error: --device is mutually exclusive with --serial/--tailnet", file=sys.stderr)
+                return 2
+            session, _entry = resolve_named_device(
+                args.device,
+                force=bool(getattr(args, "force_device", False)),
+                for_conformance=(getattr(args, "cmd", None) == "conformance"),
+                timeout=float(getattr(args, "timeout", DEFAULT_TIMEOUT)),
+            )
+            args._session = session
+            # For non-direct sessions, propagate resolved serial if not set.
+            if session.serial and not args.serial:
+                args.serial = session.serial
+        else:
+            if getattr(args, "force_device", False):
+                print("error: --force-device requires --device", file=sys.stderr)
+                return 2
+            args._session = None
+        return int(args.func(args))
+    except DeviceClaimedError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
+    except UnknownDeviceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except DeviceResolutionError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except RuntimeError as e:
+        # preserve existing runtime error behavior
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        return int(_dispatch_with_session(args))
+    except KeyboardInterrupt:
+        print("error: interrupted", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+def load_key(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise RuntimeError(f"key file not found: {path} (run 'keygen' first)")
+    except Exception as e:
+        raise RuntimeError(f"failed to read key file {path}: {e}") from e
+    for field in ("keyId", "seedHex", "publicKeyBase64Url"):
+        if field not in data or not isinstance(data[field], str) or not data[field]:
+            raise RuntimeError(f"key file missing field: {field}")
+    return data
+
+
+def load_seed(key: dict) -> bytes:
+    try:
+        seed = bytes.fromhex(key["seedHex"])
+    except Exception as e:
+        raise RuntimeError("key file seedHex is not valid hex") from e
+    if len(seed) != 32:
+        raise RuntimeError("key file seedHex must decode to 32 bytes")
+    # Validate public key matches seed (catches corruption).
+    derived_pub = public_key_base64url(ed25519_public_from_seed(seed))
+    if derived_pub != key["publicKeyBase64Url"]:
+        raise RuntimeError("key file publicKeyBase64Url does not match seed")
+    return seed
+
+
+def _default_key_id() -> str:
+    # Deterministic-ish default: hostname-user. Avoid leaking extra info.
+    host = socket.gethostname() or "host"
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+    # sanitize to safe chars
+    safe = []
+    for c in f"{host}-{user}":
+        if c.isalnum() or c in ".-_":
+            safe.append(c)
+        else:
+            safe.append("-")
+    return "".join(safe)[:64] or "lab-controller"
+
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    out_dir = Path(args.out).expanduser() if args.out else default_key_path().parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / "key.json"
+    if out_path.exists() and not args.force:
+        print(f"error: {out_path} exists (use --force to overwrite)", file=sys.stderr)
+        return 2
+
+    if args.seed_hex:
+        try:
+            seed = bytes.fromhex(args.seed_hex)
+        except Exception:
+            print("error: --seed-hex must be hex", file=sys.stderr)
+            return 2
+        if len(seed) != 32:
+            print("error: --seed-hex must decode to 32 bytes", file=sys.stderr)
+            return 2
+    else:
+        seed = os.urandom(32)
+
+    key_id = args.key_id or _default_key_id()
+    label = args.label or key_id
+    raw_pub = ed25519_public_from_seed(seed)
+    pub_b64url = public_key_base64url(raw_pub)
+
+    key_obj = {
+        "keyId": key_id,
+        "label": label,
+        "seedHex": seed.hex(),
+        "publicKeyBase64Url": pub_b64url,
+    }
+
+    # Write atomically-ish with restrictive permissions.
+    tmp = out_path.with_suffix(".json.tmp")
+    data = json.dumps(key_obj, indent=2, sort_keys=True) + "\n"
+    # Create with 0600.
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except Exception:
+            pass
+        raise
+    os.replace(str(tmp), str(out_path))
+    os.chmod(str(out_path), 0o600)
+
+    authorized_entry = {
+        "keyId": key_id,
+        "label": label,
+        "publicKeyBase64Url": pub_b64url,
+    }
+    # NEVER print seed.
+    print(f"keyId: {key_id}")
+    print(f"publicKeyBase64Url: {pub_b64url}")
+    print(f"wrote: {out_path}")
+    print("authorized_keys.json entry:")
+    print(json.dumps(authorized_entry, indent=2, sort_keys=True))
+    return 0
+
+# ---------------------------------------------------------------------------
+# Pair / provisioning (debug builds via run-as)
+# ---------------------------------------------------------------------------
+
+REMOTE_CONTROL_DIR = "files/remote-control"
+AUTHORIZED_KEYS_NAME = "authorized_keys.json"
+ENABLED_NAME = "enabled"
+DEVICE_TMP_AUTH = "/data/local/tmp/es-authorized_keys.json"
+PACKAGE = "org.evensteven.phone"
+
+
+def _run(cmd: list[str], *, label: str) -> subprocess.CompletedProcess:
+    print(f"+ {' '.join(cmd)}")
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.stdout:
+        sys.stdout.write(proc.stdout)
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        raise RuntimeError(f"{label} failed (exit {proc.returncode})")
+    return proc
+
+
+def cmd_pair(args: argparse.Namespace) -> int:
+    key = load_key(Path(args.key).expanduser() if args.key else default_key_path())
+    # Only public parts used.
+    key_id = key["keyId"]
+    label = key.get("label") or key_id
+    pub = key["publicKeyBase64Url"]
+    # Validate it decodes.
+    raw_public_from_provisioning_b64url(pub)
+
+    authorized = {
+        "keys": [
+            {
+                "keyId": key_id,
+                "label": label,
+                "publicKeyBase64Url": pub,
+            }
+        ]
+    }
+    # Write temp local file for adb push.
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as tf:
+        json.dump(authorized, tf, indent=2, sort_keys=True)
+        tf.write("\n")
+        local_tmp = tf.name
+    try:
+        serial_args = _adb_cmd(args.serial)
+        _run(serial_args + ["push", local_tmp, DEVICE_TMP_AUTH], label="adb push authorized_keys.json")
+        # run-as is available only on debuggable builds.
+        # Use a single fixed shell command; no user-controlled interpolation.
+        # NOTE: quoting is safe here because all interpolated values are constants.
+        inner = (
+            f"mkdir -p {REMOTE_CONTROL_DIR} && "
+            f"cp {DEVICE_TMP_AUTH} {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME} && "
+            f"touch {REMOTE_CONTROL_DIR}/{ENABLED_NAME}"
+        )
+        shell_cmd = f"run-as {PACKAGE} sh -c '{inner}'"
+        _run(serial_args + ["shell", shell_cmd], label="adb shell run-as provision")
+        print("pair: ok (authorized_keys.json provisioned, enabled touched)")
+        print("note: run-as works only on debuggable builds; release builds need a different provisioning path.")
+        return 0
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        try:
+            os.unlink(local_tmp)
+        except Exception:
+            pass
+
+# ---------------------------------------------------------------------------
+# Request helpers / CLI commands
+# ---------------------------------------------------------------------------
+
+
+def _new_request_ids() -> tuple[str, str, int]:
+    return (uuid.uuid4().hex, uuid.uuid4().hex, int(time.time() * 1000))
+
+
+def _print_result(obj: object) -> None:
+    print(json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def _request_transport_kwargs(args: argparse.Namespace, session: DeviceSession | None = None) -> dict:
+    if session is not None and session.direct:
+        return {"host": session.host, "port": session.port, "device_port": args.device_port, "timeout": float(args.timeout), "tailnet": None, "serial": None}
+    serial = session.serial if (session is not None and session.serial) else args.serial
+    return {"serial": serial, "device_port": args.device_port, "tailnet": args.tailnet, "timeout": float(args.timeout)}
+
+
+def _do_request(args: argparse.Namespace, *, action: str, target_number: str | None, payload_obj: object, session: DeviceSession | None = None) -> int:
+    key_path = Path(args.key).expanduser() if args.key else default_key_path()
+    try:
+        key = load_key(key_path)
+        seed = load_seed(key)
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+    request_id, nonce, ts = _new_request_ids()
+    envelope = build_envelope(
+        request_id=request_id,
+        timestamp_ms=ts,
+        nonce=nonce,
+        key_id=key["keyId"],
+        action=action,
+        target_number=target_number,
+        payload_obj=payload_obj,
+        seed=seed,
+    )
+
+    try:
+        resp = send_request(envelope=envelope, **_request_transport_kwargs(args, session))
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"error: unexpected transport failure: {e}", file=sys.stderr)
+        return 1
+
+    # Never print signature/nonce/seed. The response contains no secrets by contract.
+    if not isinstance(resp, dict):
+        print("error: malformed response (not a JSON object)", file=sys.stderr)
+        return 1
+
+    # Wire response is PR #502 wireResponse: {"v":1,"requestId":...,
+    # "result":...} or {"v":1,"requestId":...,"error":{code,message}}.
+    if "v" in resp or "requestId" in resp:
+        if "result" in resp:
+            _print_result(resp["result"])
+            return 0
+        err = resp.get("error")
+        if isinstance(err, dict):
+            print(json.dumps(err, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+            return 1
+        print("error: malformed response (neither result nor error)", file=sys.stderr)
+        return 1
+
+    # Legacy tolerance for {"ok":bool} fakes in tests/tools.
+    ok = resp.get("ok")
+    if ok is True:
+        if "result" in resp:
+            _print_result(resp["result"])
+        else:
+            _print_result(resp)
+        return 0
+    if ok is False:
+        err = resp.get("error")
+        if err is not None:
+            print(json.dumps(err, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+        else:
+            print(json.dumps(resp, indent=2, sort_keys=True, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+    print("error: malformed response (missing result/error)", file=sys.stderr)
+    return 1
+
+
+def cmd_ping(args: argparse.Namespace) -> int:
+    # Schema actionName enum has no "ping"; session.status is its liveness form.
+    return _do_request(args, action="session.status", target_number=None, payload_obj={}, session=getattr(args, '_session', None))
+
+
+def cmd_seen(args: argparse.Namespace) -> int:
+    return _do_request(args, action="seen.get", target_number=None, payload_obj={}, session=getattr(args, '_session', None))
+
+
+def cmd_act(args: argparse.Namespace) -> int:
+    ref = args.ref
+    op = args.op
+    if op == "tap":
+        action = "action.tap"
+        payload = {"op": "tap", "ref": ref}
+    elif op == "text":
+        if args.value is None:
+            print("error: act text requires VALUE", file=sys.stderr)
+            return 2
+        action = "action.text"
+        payload = {"op": "text_input", "ref": ref, "value": args.value}
+    elif op == "key":
+        if args.value is None:
+            print("error: act key requires KEYNAME", file=sys.stderr)
+            return 2
+        action = "action.key"
+        payload = {"op": "key", "keyCode": args.value}
+    else:
+        print(f"error: unknown act op: {op}", file=sys.stderr)
+        return 2
+    return _do_request(args, action=action, target_number=None, payload_obj=payload, session=getattr(args, '_session', None))
+
+
+def cmd_dial(args: argparse.Namespace) -> int:
+    number = args.number
+    # Client does NOT block emergency numbers; server is the blocker (per task).
+    return _do_request(args, action="dial", target_number=number, payload_obj={"number": number}, session=getattr(args, '_session', None))
+
+
+def cmd_raw(args: argparse.Namespace) -> int:
+    raw_payload = args.payload
+    if raw_payload is None:
+        payload_obj = {}
+    else:
+        try:
+            payload_obj = json.loads(raw_payload)
+        except Exception as e:
+            print(f"error: --payload is not valid JSON: {e}", file=sys.stderr)
+            return 2
+    # Canonicalize by re-dump sorted (and we also canonicalize again on build).
+    # Ensure it's JSON-serializable and stable.
+    try:
+        canonical_json(payload_obj)
+    except Exception as e:
+        print(f"error: payload not JSON-canonicalizable: {e}", file=sys.stderr)
+        return 2
+    return _do_request(args, action=args.action, target_number=args.target, payload_obj=payload_obj, session=getattr(args, '_session', None))
+
+# ---------------------------------------------------------------------------
+# Argument parser / main
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="es-remote",
+        description="Host CLI for EvenSteven #489 remote control (signed envelope over adb/tailnet).",
+    )
+    p.add_argument("--serial", "-s", help="adb serial (passed as adb -s)")
+    p.add_argument("--device", "-d", help="Named device from registry (or raw serial/host:port). Mutually exclusive with --serial/--tailnet.")
+    p.add_argument("--force-device", action="store_true", help="Override board-claim refusal (prints warning)")
+    p.add_argument("--key", help="Path to key.json (default: $ES_REMOTE_KEY or ~/.config/es-remote/key.json)")
+    p.add_argument("--device-port", type=int, default=DEFAULT_DEVICE_PORT, help=f"Device TCP port (default: {DEFAULT_DEVICE_PORT})")
+    p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help=f"Timeout seconds (default: {DEFAULT_TIMEOUT})")
+    p.add_argument("--tailnet", help="Connect directly to HOST[:PORT] instead of adb forward")
+
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    kg = sub.add_parser("keygen", help="Generate Ed25519 keypair and write key.json")
+    kg.add_argument("--out", help="Output directory (default: key.json directory)")
+    kg.add_argument("--key-id", help="Key ID (default: hostname-user)")
+    kg.add_argument("--label", help="Human label (default: key-id)")
+    kg.add_argument("--seed-hex", help="32-byte seed as hex (TESTING ONLY; default: os.urandom)")
+    kg.add_argument("--force", action="store_true", help="Overwrite existing key.json")
+    kg.set_defaults(func=cmd_keygen)
+
+    pr = sub.add_parser("pair", help="Push authorized_keys.json to device via adb run-as (debug builds)")
+    pr.add_argument("--label", help="(ignored; label comes from key.json)")
+    pr.set_defaults(func=cmd_pair)
+
+    pi = sub.add_parser("ping", help="Send ping action")
+    pi.set_defaults(func=cmd_ping)
+
+    se = sub.add_parser("seen", help="Send seen action and print result JSON")
+    se.set_defaults(func=cmd_seen)
+
+    ac = sub.add_parser("act", help="Send act action (tap/text/key)")
+    ac.add_argument("ref", help="Target ref")
+    ac.add_argument("op", choices=["tap", "text", "key"], help="Operation")
+    ac.add_argument("value", nargs="?", help="VALUE for text, KEYNAME for key")
+    ac.set_defaults(func=cmd_act)
+
+    di = sub.add_parser("dial", help="Send dial action (server blocks emergency numbers)")
+    di.add_argument("number", help="Number to dial")
+    di.set_defaults(func=cmd_dial)
+
+    ra = sub.add_parser("raw", help="Send raw action with optional JSON payload")
+    ra.add_argument("action", help="Action name")
+    ra.add_argument("--payload", help="JSON payload object (default: {})")
+    ra.add_argument("--target", help="targetNumber (default: null)")
+    ra.set_defaults(func=cmd_raw)
+
+    cf = sub.add_parser(
+        "conformance",
+        help="Run the es-remote conformance battery (schema/robustness/determinism) via scripts/es-remote-conformance.py",
+    )
+    cf.add_argument("--target", required=True, help="label for this target (matrix column)")
+    cf.add_argument("--host", help="target host (direct TCP mode)")
+    cf.add_argument("--port", type=int, help="target port (direct TCP mode)")
+    cf.add_argument("--adb-serial", help="adb device serial (adb mode; default: --serial)")
+    cf.add_argument("--schema", help="path to remote_api_schema.py, its dir, or api-schema.json")
+    cf.add_argument("--out", required=True, help="write structured JSON results here")
+    cf.add_argument("--markdown", required=True, help="write markdown matrix here")
+    cf.add_argument("--seen-repeat", type=int, default=50, help="determinism repetitions (default: 50)")
+    cf.add_argument("--allow-emergency-probe", action="store_true", help="allow signed emergency-dial probe case (fake/emulator only; default skip)")
+    cf.set_defaults(func=cmd_conformance)
+
+    dv = sub.add_parser("devices", help="List known devices and their status")
+    dv.add_argument("--no-probe", action="store_true", help="Skip network/adb probes (fast)")
+    dv.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    dv.set_defaults(func=cmd_devices)
+
+    rtl = sub.add_parser("rtl", help="Manage RTL (remote test lab) device entries")
+    rtl_sub = rtl.add_subparsers(dest="rtl_cmd", required=True)
+    rtl_add = rtl_sub.add_parser("add", help="Add/update an RTL device entry in the registry file")
+    rtl_add.add_argument("name", help="Device name (^[a-z0-9-]{2,30}$)")
+    rtl_add.add_argument("hostport", help="HOST:PORT")
+    rtl_add.set_defaults(func=cmd_rtl_add)
+    rtl_rm = rtl_sub.add_parser("rm", help="Remove an RTL device entry from the registry file")
+    rtl_rm.add_argument("name", help="Device name")
+    rtl_rm.set_defaults(func=cmd_rtl_rm)
+
+    return p
+
+
+def cmd_conformance(args: argparse.Namespace) -> int:
+    """Delegate to the sibling conformance runner (same directory)."""
+    import runpy
+
+    runner = Path(__file__).resolve().with_name("es-remote-conformance.py")
+    if not runner.is_file():
+        print(f"error: conformance runner not found: {runner}", file=sys.stderr)
+        return 2
+    argv = [
+        str(runner),
+        "--target", args.target,
+        "--key", args.key or str(default_key_path()),
+        "--out", args.out,
+        "--markdown", args.markdown,
+        "--seen-repeat", str(args.seen_repeat),
+        "--timeout", str(args.timeout),
+    ]
+    # Session from --device takes precedence for transport.
+    session = getattr(args, "_session", None)
+    if args.host:
+        argv += ["--host", args.host]
+    if args.port is not None:
+        argv += ["--port", str(args.port)]
+    if session is not None:
+        if session.direct and session.host and session.port:
+            # direct TCP mode (emulator tunnel / rtl)
+            # Only override if not explicitly provided.
+            if not args.host:
+                argv += ["--host", session.host, "--port", str(session.port)]
+        elif session.serial:
+            if not args.adb_serial and not args.serial:
+                argv += ["--adb-serial", session.serial]
+    serial = args.adb_serial or args.serial
+    if serial and "--adb-serial" not in argv:
+        argv += ["--adb-serial", serial]
+    if args.schema:
+        argv += ["--schema", args.schema]
+    if getattr(args, "allow_emergency_probe", False):
+        argv += ["--allow-emergency-probe"]
+    if args.tailnet and not args.host and "--host" not in argv:
+        host_port = args.tailnet.rsplit(":", 1)
+        if len(host_port) == 2 and host_port[1].isdigit():
+            argv += ["--host", host_port[0], "--port", host_port[1]]
+        else:
+            argv += ["--host", args.tailnet]
+    old_argv = sys.argv
+    try:
+        sys.argv = argv
+        try:
+            runpy.run_path(str(runner), run_name="__main__")
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+            return code
+        return 0
+    finally:
+        sys.argv = old_argv
+
+
+def _device_route(entry: dict) -> str:
+    kind = entry.get("kind")
+    if kind == "phone":
+        parts = []
+        for k in ("serial", "tailnet", "lan"):
+            if entry.get(k):
+                parts.append(f"{k}={entry[k]}")
+        return " ".join(parts)
+    if kind == "emulator":
+        return f"vm={entry.get('vm')} serial={entry.get('serial')}"
+    if kind == "rtl":
+        return f"hostport={entry.get('hostport')}"
+    return json.dumps(entry, sort_keys=True, ensure_ascii=False)
+
+
+def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
+    kind = str(entry.get("kind") or "")
+    info: dict[str, object] = {"name": name, "kind": kind, "route": _device_route(entry), "reachable": False, "app_version": None, "api": "no-probe", "claim": None}
+    seatssh = find_seatssh()
+    board = find_board_path(seatssh)
+    info["claim"] = board_claim_for_device(name, entry, board)
+    if kind == "phone":
+        serial = str(entry.get("serial") or "")
+        # quick adb devices check for the known serial; also try tailnet/lan presence
+        reachable = False
+        used = serial
+        for cand in [entry.get("tailnet"), entry.get("lan"), serial]:
+            if cand and _adb_has_device(str(cand)):
+                reachable = True
+                used = str(cand)
+                break
+        info["reachable"] = reachable
+        if reachable and used:
+            proc = _run_cmd(["adb", "-s", used, "shell", "dumpsys", "package", "org.evensteven.phone"], timeout=10)
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if line.startswith("versionName="):
+                    info["app_version"] = line.split("=", 1)[1]
+                    break
+        # lock holder
+        lock_path = default_phone_lock_dir() / f"{name}.lock"
+        who_path = default_phone_lock_dir() / f"{name}.who"
+        if lock_path.exists():
+            try:
+                with open(lock_path, "a+", encoding="utf-8") as f:
+                    try:
+                        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+                    except BlockingIOError:
+                        try:
+                            info["claim"] = info["claim"] or f"phone-lock:{who_path.read_text(encoding='utf-8').strip()}"
+                        except Exception:
+                            info["claim"] = info["claim"] or "phone-lock:held"
+            except Exception:
+                pass
+        return info
+    if kind == "emulator":
+        serial = str(entry.get("serial") or "")
+        vm = entry.get("vm")
+        reachable = False
+        if seatssh and vm is not None:
+            kh = str(Path(seatssh).resolve().parent / "kh" / str(vm))
+            if Path(kh).exists():
+                proc = _run_cmd([seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} get-state"], timeout=10)
+                out = ((proc.stdout or "") + (proc.stderr or "")).lower()
+                reachable = proc.returncode == 0 and "device" in out
+                info["reachable"] = reachable
+                if reachable:
+                    proc2 = _run_cmd([seatssh, str(vm), kh, f"/opt/android-sdk/platform-tools/adb -s {serial} shell dumpsys package org.evensteven.phone"], timeout=10)
+                    for line in (proc2.stdout or "").splitlines():
+                        line = line.strip()
+                        if line.startswith("versionName="):
+                            info["app_version"] = line.split("=", 1)[1]
+                            break
+        return info
+    if kind == "rtl":
+        hostport = str(entry.get("hostport") or "")
+        info["reachable"] = _adb_has_device(hostport)
+        if info["reachable"]:
+            proc = _run_cmd(["adb", "-s", hostport, "shell", "dumpsys", "package", "org.evensteven.phone"], timeout=10)
+            for line in (proc.stdout or "").splitlines():
+                line = line.strip()
+                if line.startswith("versionName="):
+                    info["app_version"] = line.split("=", 1)[1]
+                    break
+        return info
+    return info
+
+
+def cmd_devices(args: argparse.Namespace) -> int:
+    registry = load_registry()
+    devices = registry.get("devices", {})
+    rows = []
+    for name in sorted(devices.keys()):
+        entry = devices[name]
+        if args.no_probe:
+            row = {
+                "name": name,
+                "kind": entry.get("kind"),
+                "route": _device_route(entry),
+                "reachable": None,
+                "app_version": None,
+                "api": "skipped",
+                "claim": board_claim_for_device(name, entry, find_board_path(find_seatssh())),
+            }
+        else:
+            row = _probe_device(name, entry, timeout=float(args.timeout))
+        rows.append(row)
+    if args.json:
+        print(json.dumps({"devices": rows}, indent=2, sort_keys=True, ensure_ascii=False))
+        return 0
+    # human table
+    headers = ["name", "kind", "reachable", "claim", "app_version", "route"]
+    table = []
+    for r in rows:
+        table.append({k: ("" if r.get(k) is None else str(r.get(k))) for k in headers})
+    widths = {h: len(h) for h in headers}
+    for r in table:
+        for h in headers:
+            widths[h] = max(widths[h], len(r.get(h, "")))
+    fmt = "  ".join("{:" + str(widths[h]) + "}" for h in headers)
+    print(fmt.format(*headers))
+    for r in table:
+        print(fmt.format(*(r.get(h, "") for h in headers)))
+    return 0
+
+
+def cmd_rtl_add(args: argparse.Namespace) -> int:
+    name = args.name
+    hostport = args.hostport
+    if not _registry_is_valid_name(name):
+        print(f"error: invalid device name {name!r} (expected ^[a-z0-9-]{{2,30}}$)", file=sys.stderr)
+        return 2
+    try:
+        _validate_hostport(hostport)
+    except Exception as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    reg = load_file_registry()
+    reg.setdefault("devices", {})[name] = {"kind": "rtl", "hostport": hostport}
+    path = save_registry(reg)
+    # best-effort connect
+    _run_cmd(["adb", "connect", hostport], timeout=10)
+    print(f"added rtl device {name} -> {hostport} in {path}")
+    return 0
+
+
+def cmd_rtl_rm(args: argparse.Namespace) -> int:
+    name = args.name
+    reg = load_file_registry()
+    devices = reg.setdefault("devices", {})
+    if name not in devices:
+        print(f"error: rtl/device {name!r} not found in registry file", file=sys.stderr)
+        return 2
+    entry = devices.get(name) or {}
+    if entry.get("kind") != "rtl":
+        print(f"error: refusing to remove non-rtl or builtin entry {name!r} from file registry", file=sys.stderr)
+        return 2
+    del devices[name]
+    path = save_registry(reg)
+    print(f"removed rtl device {name} from {path}")
+    return 0
+
+
+def _dispatch_with_session(args: argparse.Namespace) -> int:
+    session = None
+    try:
+        if getattr(args, "device", None):
+            if args.serial or args.tailnet:
+                print("error: --device is mutually exclusive with --serial/--tailnet", file=sys.stderr)
+                return 2
+            session, _entry = resolve_named_device(
+                args.device,
+                force=bool(getattr(args, "force_device", False)),
+                for_conformance=(getattr(args, "cmd", None) == "conformance"),
+                timeout=float(getattr(args, "timeout", DEFAULT_TIMEOUT)),
+            )
+            args._session = session
+            # For non-direct sessions, propagate resolved serial if not set.
+            if session.serial and not args.serial:
+                args.serial = session.serial
+        else:
+            if getattr(args, "force_device", False):
+                print("error: --force-device requires --device", file=sys.stderr)
+                return 2
+            args._session = None
         return int(args.func(args))
+    except DeviceClaimedError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
+    except UnknownDeviceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except DeviceResolutionError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    except RuntimeError as e:
+        # preserve existing runtime error behavior
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(_dispatch_with_session(args))
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
         return 1

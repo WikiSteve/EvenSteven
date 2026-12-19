@@ -1409,6 +1409,9 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
                 "50",
                 "--timeout",
                 "10",
+                # Safe here: target is the in-process fake server, which
+                # cannot place a real call. Live targets default-skip.
+                "--allow-emergency-probe",
             ]
         )
         cls.args._mode = "host"  # main() sets this; run_battery reads it
@@ -1617,6 +1620,7 @@ class RunnerCliInProcessAgainstFake(unittest.TestCase):
             "5",
             "--timeout",
             "10",
+            "--allow-emergency-probe",  # fake server only; see E2E note
         ]
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             rc = RUNNER.main(argv)
