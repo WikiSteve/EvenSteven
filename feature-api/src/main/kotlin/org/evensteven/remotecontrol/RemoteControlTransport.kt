@@ -436,7 +436,7 @@ class RemoteControlLoopbackServer(
      * Semaphore capping concurrent accepted client connections at [MAX_CONCURRENT_CONNECTIONS].
      * When the cap is reached, new accepting connections are immediately closed.
      */
-    private val acceptedSemaphore = java.util.concurrent.Semaphore(MAX_CONCURRENT_CONNECTIONS, fair = false)
+    private val acceptedSemaphore = java.util.concurrent.Semaphore(MAX_CONCURRENT_CONNECTIONS, false)
 
     /**
      * Maximum socket read timeout in milliseconds (30 seconds).
@@ -505,7 +505,7 @@ class RemoteControlLoopbackServer(
                 t.isDaemon = true
                 t.start()
             } catch (_: Throwable) {
-                if (!running.get) break
+                if (!running.get()) break
             }
         }
     }
