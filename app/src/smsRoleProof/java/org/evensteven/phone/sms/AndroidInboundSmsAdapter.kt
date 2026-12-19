@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Telephony
 import android.telephony.SmsMessage
+import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import org.evensteven.smsinbound.IncomingPart
@@ -42,6 +43,9 @@ import org.evensteven.smsprovider.SmsRoleGate
 class AndroidInboundSmsAdapter(
     private val roleGate: SmsRoleGate,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Monotonic clock stamped on each part for TTL decisions; defaults to {@link SystemClock#elapsedRealtime}
+     * so wall-clock jumps cannot expire pending parts early or stretch their TTLs. */
+    private val elapsedClock: () -> Long = { SystemClock.elapsedRealtime },
 ) {
     sealed interface DecodeResult {
         data class Parts(val parts: List<IncomingPart>) : DecodeResult
@@ -68,6 +72,7 @@ class AndroidInboundSmsAdapter(
         val rawPdus = rawPdus(extras) ?: return DecodeResult.Refused("missing_pdus")
         if (rawPdus.size != messages.size) return DecodeResult.Refused("pdu_count_mismatch")
         val receivedAt = clock()
+        val elapsedReceivedAt = elapsedClock()
         // Batch-level identity: every segment of one multipart
         // message shares subscription, sender, reference, total and DCS
         // class, with distinct indexes forming exactly 1..total. Order
@@ -118,9 +123,10 @@ class AndroidInboundSmsAdapter(
             val header = headers[i]
             if (header != null) {
                 parts += IncomingPart(subscriptionId, senders[i], header.reference,
-                    header.index, header.total, body, receivedAt)
+                    header.index, header.total, body, receivedAt, elapsedReceivedAt)
             } else if (messages.size == 1) {
-                parts += IncomingPart(subscriptionId, senders[i], -1, 0, 1, body, receivedAt)
+                parts += IncomingPart(subscriptionId, senders[i], -1, 0, 1, body, receivedAt,
+                    elapsedReceivedAt)
             } else {
                 return DecodeResult.Refused("ambiguous_multipart")
             }
