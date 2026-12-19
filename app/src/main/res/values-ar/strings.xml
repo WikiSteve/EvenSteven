@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">محرك SIP المحدد غير متوفر في هذا الإصدار. تم إلغاء مكالمات SIP ولن تتراجع إلى محرك آخر أو شريحة SIM.</string>
     <string name="sip_video_not_supported_line">هذا الخط لا يدعم الفيديو</string>
     <string name="sip_video_not_available">الفيديو غير متاح</string>
+    <string name="sip_video_upgrade_failed">تعذّر تشغيل الفيديو</string>
     <string name="sip_call_rejected">تم رفض المكالمة: %1$s</string>
     <string name="route_err_cellular_failed">فشل إجراء مكالمة SIM عبر Android Telecom.</string>
     <string name="route_err_remote_emergency">لا يمكن إجراء مكالمات الطوارئ عبر التحكم عن بُعد. اتصل من هذا الجهاز.</string>

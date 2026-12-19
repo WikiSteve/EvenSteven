@@ -157,6 +157,7 @@ import org.evensteven.phone.telecom.ScreeningRoleAction
 import org.evensteven.phone.telecom.decideScreeningRoleAction
 import org.evensteven.phone.ui.components.LinePickerDialog
 import org.evensteven.phone.ui.components.StrictRouteErrorDialog
+import org.evensteven.phone.ui.components.VideoUpgradeErrorDialog
 import org.evensteven.phone.ui.contacts.ContactCardSheet
 import org.evensteven.phone.ui.dialpad.DialpadSheet
 import org.evensteven.phone.ui.incall.InCallActivity
@@ -247,6 +248,7 @@ private fun EvenStevenMainScreen(
     val tailscaleStatus by app.tailscaleMonitor.status.collectAsState()
     val embeddedTsStatus by app.embeddedTailscaleManager.status.collectAsState()
     val strictError by app.callCoordinator.lastStrictError.collectAsState()
+    val videoUpgradeError by app.callCoordinator.lastVideoUpgradeError.collectAsState()
     val sipConversations by app.voipMessageRepository.conversations.collectAsState()
     val totalUnreadMessages by app.voipMessageRepository.totalUnreadCount.collectAsState()
     val messagesVersion by app.voipMessageRepository.messagesVersion.collectAsState()
@@ -683,7 +685,8 @@ private fun EvenStevenMainScreen(
         showNewMessageDialog = showNewMessageDialog,
         showAddFavoriteDialog = showAddFavoriteDialog,
         hasEditingFavorite = editingFavorite != null,
-        strictErrorPresent = strictError != null
+        strictErrorPresent = strictError != null,
+        videoUpgradeErrorPresent = videoUpgradeError != null
     )
 
     Scaffold(
@@ -1551,6 +1554,13 @@ private fun EvenStevenMainScreen(
         StrictRouteErrorDialog(
             message = errorMsg,
             onDismiss = { app.callCoordinator.consumeStrictError() }
+        )
+    }
+
+    if (shellPlan.showVideoUpgradeError) videoUpgradeError?.let { errorMsg ->
+        VideoUpgradeErrorDialog(
+            message = errorMsg,
+            onDismiss = { app.callCoordinator.consumeVideoUpgradeError() }
         )
     }
 }

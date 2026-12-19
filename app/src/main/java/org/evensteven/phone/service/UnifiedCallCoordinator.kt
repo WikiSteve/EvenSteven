@@ -275,6 +275,12 @@ class UnifiedCallCoordinator(
     private val _lastStrictError = MutableStateFlow<String?>(null)
     val lastStrictError: StateFlow<String?> = _lastStrictError.asStateFlow()
 
+    // #595: a refused mid-call video upgrade is NOT a routing block. It gets
+    // its own message channel (MainActivity shows a dedicated dialog) and is
+    // cleared with the call it belongs to instead of lingering.
+    private val _lastVideoUpgradeError = MutableStateFlow<String?>(null)
+    val lastVideoUpgradeError: StateFlow<String?> = _lastVideoUpgradeError.asStateFlow()
+
     private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
 
     val availableLines: StateFlow<AvailableLinesSnapshot> = combine(
@@ -385,6 +391,11 @@ class UnifiedCallCoordinator(
 
     fun consumeStrictError() {
         _lastStrictError.value = null
+    }
+
+    /** #595: dismiss the failed-video-upgrade notice (call end also clears it). */
+    fun consumeVideoUpgradeError() {
+        _lastVideoUpgradeError.value = null
     }
 
     /**
@@ -2647,9 +2658,8 @@ class UnifiedCallCoordinator(
         updateSipCallById(callKey) { current ->
             SipCallTransitions.videoUpgradeFailed(current, callKey, previousLocal)
         }
-        _lastStrictError.value = withSipReason(
-            appContext.getString(R.string.sip_video_not_available), SipEndReason.parse(reason)
-        )
+        _lastVideoUpgradeError.value = SipEndReason.parse(reason).display
+            .ifBlank { appContext.getString(R.string.sip_video_not_available) }
         onSipLog("sip_video_upgrade_rejected")
     }
 
@@ -2823,6 +2833,10 @@ class UnifiedCallCoordinator(
         // Call end/replacement drops pending without rollback: nothing left to restore.
         pendingHolds.drop(callKey)
         videoToggles.clear(callKey)
+        // #595: the failed-upgrade notice belongs to this call's lifetime.
+        if (_sipActiveCall.value?.callId == callKey || _sipSecondaryLeg.value?.callId == callKey) {
+            _lastVideoUpgradeError.value = null
+        }
         crossTransportHolds.onSipCallEnded(callKey)
         // #59 fix-4: secondary leg end/hangup clears ONLY leg2; primary untouched.
         val secondary = _sipSecondaryLeg.value

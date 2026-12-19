@@ -80,6 +80,7 @@
     <string name="route_err_sip_engine_unavailable">Выбранный SIP-движок недоступен в этой сборке. SIP-вызовы отменены и не будут перенаправлены на другой движок или SIM.</string>
     <string name="sip_video_not_supported_line">На этой линии нет видео</string>
     <string name="sip_video_not_available">Видео недоступно</string>
+    <string name="sip_video_upgrade_failed">Не удалось включить видео</string>
     <string name="sip_call_rejected">Вызов отклонён: %1$s</string>
     <string name="route_err_cellular_failed">Не удалось выполнить звонок через SIM в Android Telecom.</string>
     <string name="route_err_remote_emergency">Экстренные вызовы заблокированы при удалённом управлении. Наберите номер на этом устройстве.</string>

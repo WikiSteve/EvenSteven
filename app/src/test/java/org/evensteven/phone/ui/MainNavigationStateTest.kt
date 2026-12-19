@@ -488,7 +488,8 @@ class MainShellBoundariesTest {
         showNewMessageDialog: Boolean = false,
         showAddFavoriteDialog: Boolean = false,
         hasEditingFavorite: Boolean = false,
-        strictErrorPresent: Boolean = false
+        strictErrorPresent: Boolean = false,
+        videoUpgradeErrorPresent: Boolean = false
     ): MainShellPlan = MainShellFeatureBoundaries.plan(
         state = state,
         showSettingsSheet = showSettingsSheet,
@@ -497,7 +498,8 @@ class MainShellBoundariesTest {
         showNewMessageDialog = showNewMessageDialog,
         showAddFavoriteDialog = showAddFavoriteDialog,
         hasEditingFavorite = hasEditingFavorite,
-        strictErrorPresent = strictErrorPresent
+        strictErrorPresent = strictErrorPresent,
+        videoUpgradeErrorPresent = videoUpgradeErrorPresent
     )
 
     // ---------- message thread requires conversation present ----------
@@ -566,7 +568,8 @@ class MainShellBoundariesTest {
             showNewMessageDialog = true,
             showAddFavoriteDialog = true,
             hasEditingFavorite = false,
-            strictErrorPresent = true
+            strictErrorPresent = true,
+            videoUpgradeErrorPresent = true
         )
         assertEquals(MainTab.MESSAGES, result.tab)
         assertEquals(MainFabAction.COMPOSE_NEW_MESSAGE, result.fabAction)
@@ -578,6 +581,7 @@ class MainShellBoundariesTest {
         assertTrue(result.showNewMessageDialog)
         assertTrue(result.showFavoriteEditor)
         assertTrue(result.showStrictError)
+        assertTrue(result.showVideoUpgradeError)
     }
 
     @Test
@@ -593,6 +597,7 @@ class MainShellBoundariesTest {
         assertEquals(false, result.showNewMessageDialog)
         assertEquals(false, result.showFavoriteEditor)
         assertEquals(false, result.showStrictError)
+        assertEquals(false, result.showVideoUpgradeError)
     }
 
     @Test

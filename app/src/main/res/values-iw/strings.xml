@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">מנוע ה-SIP שנבחר אינו זמין בבנייה זו. שיחות SIP בוטלו ולא יעברו למנוע אחר או ל-SIM.</string>
     <string name="sip_video_not_supported_line">בקו זה אין וידאו</string>
     <string name="sip_video_not_available">הווידאו אינו זמין</string>
+    <string name="sip_video_upgrade_failed">לא ניתן היה להפעיל את הווידאו</string>
     <string name="sip_call_rejected">השיחה נדחתה: %1$s</string>
     <string name="route_err_cellular_failed">הוצאת שיחת SIM דרך Android Telecom נכשלה.</string>
     <string name="route_err_remote_emergency">שיחות חירום חסומות משליטה מרחוק. חייגו במכשיר זה.</string>

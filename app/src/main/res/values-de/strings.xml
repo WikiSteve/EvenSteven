@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Ausgewählte SIP-Engine ist in diesem Build nicht verfügbar. SIP-Anrufe wurden abgebrochen und werden NICHT auf eine andere Engine oder SIM zurückfallen.</string>
     <string name="sip_video_not_supported_line">Diese Leitung hat kein Video</string>
     <string name="sip_video_not_available">Video nicht verfügbar</string>
+    <string name="sip_video_upgrade_failed">Video konnte nicht eingeschaltet werden</string>
     <string name="sip_call_rejected">Anruf abgelehnt: %1$s</string>
     <string name="route_err_cellular_failed">SIM-Anruf über Android Telecom fehlgeschlagen.</string>
     <string name="route_err_remote_emergency">Notrufe sind über die Fernsteuerung gesperrt. Wähle direkt am Gerät.</string>

@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">موتور SIP انتخاب‌شده در این بیلد در دسترس نیست. تماس‌های SIP لغو شدند و به موتور یا سیم‌کارت دیگری برنمی‌گردند.</string>
     <string name="sip_video_not_supported_line">این خط ویدیو ندارد</string>
     <string name="sip_video_not_available">ویدیو در دسترس نیست</string>
+    <string name="sip_video_upgrade_failed">روشن کردن ویدیو ممکن نشد</string>
     <string name="sip_call_rejected">تماس رد شد: %1$s</string>
     <string name="route_err_cellular_failed">برقراری تماس سیم‌کارت از طریق Android Telecom ناموفق بود.</string>
     <string name="route_err_remote_emergency">تماس‌های اضطراری از طریق کنترل از راه دور مسدود هستند. با این دستگاه تماس بگیرید.</string>

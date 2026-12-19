@@ -187,6 +187,10 @@ class BaresipSipEngine(
         var encryptionConfirmed = false
         var pendingConnected = false
         var pendingConnectedCodec = ""
+        // #595 parity: the last VideoState event said the remote peer is
+        // offering a video upgrade (pending update). A local Video tap must
+        // then ACCEPT that update instead of sending a fresh re-INVITE.
+        var incomingVideoOffer = false
 
         /**
          * The binding-time pin read by every later negotiation check
@@ -1041,7 +1045,14 @@ class BaresipSipEngine(
             listener.onSipLog("evensteven: video enable unsupported by this baresip build")
             return
         }
-        val result = port.setVideoEnabled(nativeId, enabled)
+        // #595 parity: a pending remote video offer must be accepted, not
+        // answered with a second re-INVITE. The native port tracks the pending
+        // update; respondToVideoUpgrade() is its accept path.
+        val result = if (enabled && calls[key]?.incomingVideoOffer == true) {
+            port.respondToVideoUpgrade(nativeId, true)
+        } else {
+            port.setVideoEnabled(nativeId, enabled)
+        }
         reportPortResult(result, "setVideoEnabled")
         // Issue #50: video renegotiation re-proves protection.
         if (result is BaresipNativePort.Result.Ok) calls[key]?.encryptionConfirmed = false
@@ -1626,6 +1637,7 @@ class BaresipSipEngine(
                 // SIP log stream other tests/consumers observe verbatim.
                 val entry = translatedLiveEntry(event.callId, event.epoch)
                 if (entry != null) {
+                    entry.incomingVideoOffer = event.incomingVideoOffer
                     listener.onCallVideoStateChanged(
                         entry.key, event.localVideoEnabled, event.remoteVideoEnabled,
                         event.incomingVideoOffer, event.canSwitchCamera,

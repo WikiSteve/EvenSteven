@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">El motor SIP seleccionado no está disponible en esta compilación. Las llamadas SIP se cancelaron y NO pasarán a otro motor ni a la SIM.</string>
     <string name="sip_video_not_supported_line">Esta línea no tiene video</string>
     <string name="sip_video_not_available">Video no disponible</string>
+    <string name="sip_video_upgrade_failed">No se pudo activar el vídeo</string>
     <string name="sip_call_rejected">Llamada rechazada: %1$s</string>
     <string name="route_err_cellular_failed">Error al realizar llamada SIM vía Android Telecom.</string>
     <string name="route_err_remote_emergency">Las llamadas de emergencia están bloqueadas desde el control remoto. Llama desde este dispositivo.</string>

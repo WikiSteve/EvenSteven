@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Valitud SIP-mootor pole selles järgus saadaval. SIP-kõned tühistati ega suunata teisele mootorile ega SIM-ile ümber.</string>
     <string name="sip_video_not_supported_line">Sell liinil pole videot</string>
     <string name="sip_video_not_available">Video pole saadaval</string>
+    <string name="sip_video_upgrade_failed">Videot ei õnnestunud sisse lülitada</string>
     <string name="sip_call_rejected">Kõne tagasi lükatud: %1$s</string>
     <string name="route_err_cellular_failed">SIM-kõne alustamine Android Telecomi kaudu ebaõnnestus.</string>
     <string name="route_err_remote_emergency">Hädaabikõned on kaugjuhtimise kaudu blokeeritud. Helista sellel seadmel.</string>

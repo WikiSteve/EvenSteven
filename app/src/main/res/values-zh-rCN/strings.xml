@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">所选 SIP 引擎在此版本中不可用。SIP 通话已取消，不会回退到其他引擎或 SIM 卡。</string>
     <string name="sip_video_not_supported_line">此线路不支持视频</string>
     <string name="sip_video_not_available">视频不可用</string>
+    <string name="sip_video_upgrade_failed">无法开启视频</string>
     <string name="sip_call_rejected">通话被拒绝：%1$s</string>
     <string name="route_err_cellular_failed">通过 Android Telecom 发起 SIM 呼叫失败。</string>
     <string name="route_err_remote_emergency">远程控制无法拨打紧急电话。请在本设备上拨打。</string>

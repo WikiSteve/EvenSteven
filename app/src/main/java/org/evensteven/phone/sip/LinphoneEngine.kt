@@ -223,11 +223,6 @@ class LinphoneEngine(
         core.setPushNotificationEnabled(false)
         core.setRegisterOnlyWhenNetworkIsUp(false)
         core.setSipTransportTimeout(10000)
-        // Issue #377: cap RTP packet size below the 1280-byte tunnel MTU
-        // (see SipMediaMtu). Applied to every line: audio is unaffected and
-        // larger paths only benefit. Baresip parity is a build-time patch in
-        // scripts/build-baresip.sh.
-        core.mtu = SipMediaMtu.MEDIA_MTU
         // Adaptive-rate audio-stop defect: ARC switches G.711 to 40 ms packets
         // that far ends drop (audio dies 35-130 s in, call looks healthy).
         // Fixed 20 ms packetization instead; video keeps jitter compensation.
@@ -1337,6 +1332,29 @@ class LinphoneEngine(
                 remoteHasVideo -> MediaDirection.RecvOnly
                 else -> MediaDirection.Inactive
             }
+            // #595: a deferred remote update is pending (UpdatedByRemote):
+            // the dialog already holds the remote INVITE transaction, so a
+            // fresh re-INVITE via update() is refused (-1, belle-sip
+            // "cannot create INVITE while pending"). Accept the pending
+            // update with these params instead - that IS the upgrade.
+            val pendingRemoteUpdate = runCatching { call.state == Call.State.UpdatedByRemote }
+                .getOrDefault(false)
+            val negotiatedBefore = negotiatedVideo(call)
+            if (LinphoneVideoUpdatePolicy.action(pendingRemoteUpdate) ==
+                LinphoneVideoUpdatePolicy.Action.ACCEPT_PENDING_UPDATE
+            ) {
+                val acceptRc = call.acceptUpdate(params)
+                if (!enabled) pendingVideoUpgradeKeys.remove(key)
+                if (acceptRc == 0) {
+                    call.isCameraEnabled = enabled
+                    emitEncryptionState(key, call, settled = true) // #50: verify no downgrade.
+                    log("Pending remote video update accepted (video=$enabled)")
+                    emitVideoState(key, call, incomingVideoOffer = false)
+                } else {
+                    onVideoUpdateFailed(key, call, negotiatedBefore, "pending update accept rc=$acceptRc")
+                }
+                return@runCatching
+            }
             call.isCameraEnabled = enabled
             val updateRc = call.update(params)
             if (!enabled) pendingVideoUpgradeKeys.remove(key) // #532: user cancelled the pending upgrade; no verdict owed
@@ -1344,8 +1362,8 @@ class LinphoneEngine(
                 if (updateRc == 0) {
                     pendingVideoUpgradeKeys += key
                 } else {
-                    log("Video upgrade send failed rc=$updateRc")
-                    listener.onSipVideoUpgradeRejected(key, "video upgrade could not be sent")
+                    onVideoUpdateFailed(key, call, negotiatedBefore, "re-INVITE send rc=$updateRc")
+                    return@runCatching
                 }
             }
             emitEncryptionState(key, call, settled = true) // #50: verify no downgrade.
@@ -1354,6 +1372,27 @@ class LinphoneEngine(
         }.onFailure { err ->
             log("Video toggle error: ${err.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * #595: a video toggle the engine could not send must never present as
+     * success. The camera stays off, the UI receives the honest state (the
+     * remote side keeps what was negotiated before the attempt) and the
+     * failure is surfaced with its own message - not a strict-routing block.
+     */
+    private fun onVideoUpdateFailed(
+        key: String,
+        call: Call,
+        negotiatedBefore: LinphoneVideoUpdatePolicy.Negotiated,
+        detail: String
+    ) {
+        runCatching { call.isCameraEnabled = false }
+        log("Video could not be turned on ($detail)")
+        emitVideoState(
+            key, call, incomingVideoOffer = false,
+            override = LinphoneVideoUpdatePolicy.failed(negotiatedBefore)
+        )
+        listener.onSipVideoUpgradeRejected(key, "video upgrade could not be sent")
     }
 
     override fun respondToRemoteVideoUpgrade(key: String, accept: Boolean) {
@@ -1596,21 +1635,34 @@ class LinphoneEngine(
         }
     }
 
-    private fun emitVideoState(key: String, call: Call, incomingVideoOffer: Boolean) {
-        val currentParams = call.currentParams
-        val videoEnabled = currentParams?.isVideoEnabled == true
-        val dir = currentParams?.videoDirection
-        val localActive = videoEnabled &&
-            (dir == MediaDirection.SendRecv || dir == MediaDirection.SendOnly) &&
-            runCatching { call.isCameraEnabled }.getOrDefault(true)
-        val remoteActive = videoEnabled &&
-            (dir == MediaDirection.SendRecv || dir == MediaDirection.RecvOnly)
+    private fun emitVideoState(
+        key: String,
+        call: Call,
+        incomingVideoOffer: Boolean,
+        override: LinphoneVideoUpdatePolicy.Negotiated? = null
+    ) {
+        val negotiated = override ?: negotiatedVideo(call)
         listener.onCallVideoStateChanged(
             callKey = key,
-            localVideoEnabled = localActive,
-            remoteVideoEnabled = remoteActive,
+            localVideoEnabled = negotiated.local,
+            remoteVideoEnabled = negotiated.remote,
             incomingVideoOffer = incomingVideoOffer,
             canSwitchCamera = canSwitchCamera()
+        )
+    }
+
+    /**
+     * #595: the video state shown to the UI is what the call negotiated
+     * (params video enabled + direction), never the local toggle intent.
+     */
+    private fun negotiatedVideo(call: Call): LinphoneVideoUpdatePolicy.Negotiated {
+        val params = call.currentParams
+        val dir = params?.videoDirection
+        return LinphoneVideoUpdatePolicy.negotiated(
+            videoEnabled = params?.isVideoEnabled == true,
+            sendDirection = dir == MediaDirection.SendRecv || dir == MediaDirection.SendOnly,
+            recvDirection = dir == MediaDirection.SendRecv || dir == MediaDirection.RecvOnly,
+            cameraEnabled = runCatching { call.isCameraEnabled }.getOrDefault(false)
         )
     }
 
