@@ -223,6 +223,11 @@ class LinphoneEngine(
         core.setPushNotificationEnabled(false)
         core.setRegisterOnlyWhenNetworkIsUp(false)
         core.setSipTransportTimeout(10000)
+        // Issue #377: cap RTP packet size below the 1280-byte tunnel MTU
+        // (see SipMediaMtu). Applied to every line: audio is unaffected and
+        // larger paths only benefit. Baresip parity is a build-time patch in
+        // scripts/build-baresip.sh.
+        core.mtu = SipMediaMtu.MEDIA_MTU
         // Adaptive-rate audio-stop defect: ARC switches G.711 to 40 ms packets
         // that far ends drop (audio dies 35-130 s in, call looks healthy).
         // Fixed 20 ms packetization instead; video keeps jitter compensation.

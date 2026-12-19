@@ -26,6 +26,8 @@
 #      list (account g711 g722 srtp dtls_srtp aaudio auconv auresamp plc).
 #   2. modules/aaudio: AAudio session/usage/input-preset APIs (Android 28+)
 #      no-opped below API 28 so the library loads on minSdk 26 devices.
+#   3. src/video.c: PKT_SIZE 1280 -> 1200 so full video packets fit the
+#      1280-byte tunnel MTU (#377, matches SipMediaMtu.MEDIA_MTU).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -147,6 +149,18 @@ for name in ("player.c", "recorder.c"):
     anchor = '#include "aaudio.h"'
     assert anchor in text, f"anchor missing in {p}"
     p.write_text(text.replace(anchor, anchor + "\n" + block, 1))
+PYEOF
+  # Issue #377: baresip's video encoder packet size is the compile-time
+  # PKT_SIZE (src/video.c). 1280 payload + RTP/SRTP/UDP/IP overhead exceeds
+  # the 1280-byte tunnel MTU and fragments; 1200 matches the Linphone core
+  # MTU (SipMediaMtu.MEDIA_MTU) and leaves 30 bytes of reserve.
+  python3 - "$WORK/src/baresip/src/video.c" <<'PYEOF'
+import re, sys
+path = sys.argv[1]
+text = open(path).read()
+updated, n = re.subn(r"PKT_SIZE(\s*)= 1280,", r"PKT_SIZE\1= 1200,", text, count=1)
+assert n == 1, "PKT_SIZE definition not found"
+open(path, "w").write(updated)
 PYEOF
 
   # baresip (static; modules merged into libbaresip.a)
