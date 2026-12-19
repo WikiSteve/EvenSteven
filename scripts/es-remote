@@ -819,7 +819,7 @@ def build_emulator_tunnel_argv(*, kh: str, vm: int, local_port: int, vm_forward_
         "-o", f"ProxyCommand=ssh -S /run/user/1000/pve-health-transport.sock -oProxyCommand=false -W 127.0.0.1:22{vm} root@pve",
         "-p", f"22{vm}",
         "-N",
-        "-L", f"{local_port}:{vm_forward_port}",
+        "-L", f"127.0.0.1:{local_port}:127.0.0.1:{vm_forward_port}",
         "androidlab@127.0.0.1",
     ]
 
