@@ -311,9 +311,10 @@ class TestResolution(unittest.TestCase):
             env = {"PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", ""), "ES_REMOTE_DEVICES": str(reg)}
             with mock.patch.dict(os.environ, env, clear=False):
                 sess, entry = M.resolve_named_device("myrtl", force=False, for_conformance=False, timeout=5)
-                self.assertTrue(sess.direct)
-                self.assertEqual("10.0.0.9", sess.host)
-                self.assertEqual(5555, sess.port)
+                # RTL bridge speaks adbd: serial-mode session (adb forward),
+                # NOT a direct TCP session to host:port.
+                self.assertFalse(sess.direct)
+                self.assertEqual("10.0.0.9:5555", sess.serial)
                 sess.close()
 
 
