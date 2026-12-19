@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -991,6 +992,75 @@ func TestEnsureSocksRelayConcurrentAndRotation(t *testing.T) {
 	if !refused {
 		t.Fatal("loopback listener still accepting after StopAllRelays")
 	}
+}
+
+// Probe/regression: server offers ONLY TLS_RSA_WITH_AES_256_GCM_SHA384
+// (toronto3.voip.ms profile). Production dialRemoteTLS must complete.
+func TestDialRemoteTLSRsaKeyExchangeServer(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{
+		Certificates: []tls.Certificate{pair},
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_256_GCM_SHA384},
+		MinVersion:   tls.VersionTLS12,
+		MaxVersion:   tls.VersionTLS12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer func() { _ = c.Close() }()
+			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			buf := make([]byte, 8)
+			_, _ = c.Read(buf)
+		}
+	}()
+
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(certPEM) {
+		t.Fatal("pool append failed")
+	}
+	raw, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dialRemoteTLS(context.Background(), raw, "127.0.0.1", pool)
+	if err != nil {
+		t.Fatalf("dialRemoteTLS against RSA-kex-only server: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	cs := conn.(*tls.Conn).ConnectionState()
+	if cs.CipherSuite != tls.TLS_RSA_WITH_AES_256_GCM_SHA384 {
+		t.Fatalf("negotiated suite = %#x, want TLS_RSA_WITH_AES_256_GCM_SHA384", cs.CipherSuite)
+	}
+	t.Logf("negotiated RSA suite OK: %#x", cs.CipherSuite)
 }
 
 type unexpectedResponseError string

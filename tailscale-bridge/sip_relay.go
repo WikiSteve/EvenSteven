@@ -1267,6 +1267,21 @@ func dialRemoteTLS(ctx context.Context, plainConn net.Conn, serverName string, r
 		RootCAs:    roots,
 		ServerName: serverName,
 		MinVersion: tls.VersionTLS12,
+		// Some public SIP providers (e.g. voip.ms toronto3) offer ONLY
+		// TLS 1.2 RSA key-exchange suites, which Go >= 1.22 no longer
+		// sends by default (handshake dies with alert 40). Offer them
+		// explicitly alongside the ECDHE defaults; AEAD suites only for
+		// RSA kex (no RC4/3DES/CBC-RSA legacy).
+		CipherSuites: []uint16{
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
+			tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
+			tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
+		},
 	})
 	if err := tlsConn.HandshakeContext(hsCtx); err != nil {
 		_ = plainConn.Close()
