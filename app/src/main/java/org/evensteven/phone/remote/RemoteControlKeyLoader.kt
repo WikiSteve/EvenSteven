@@ -104,7 +104,7 @@ internal object RemoteControlKeyLoader {
         // Cache based on mtime/size changes (see F11 FIFO volatile cache).
         val text = runCatching { tagFile.readText() }.getOrElse { return "" }
         val trimmed = text.lineSequence().firstOrNull()?.trim().orEmpty()
-        return if (trimmed.isEmpty()) "" else trimmed.substring(0, trimmed.length.minOf(128))
+        return if (trimmed.isEmpty()) "" else trimmed.substring(0, trimmed.length.coerceAtMost(128))
     }
 
     /** base64url-or-standard -> X.509 DER (44B passthrough, 32B wrapped). */
