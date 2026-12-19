@@ -71,7 +71,8 @@ object SettingsSnapshotMapper {
         smsSavedSendersOnly = values.boolean(KEY_SMS_SAVED_SENDERS_ONLY, false),
         sipEngineChoiceRaw = values.stringOrNull(KEY_SIP_ENGINE_CHOICE),
         fsiExplainerDismissed = values.boolean(KEY_FSI_EXPLAINER_DISMISSED, false),
-        pushWakeChoice = pushWakeChoice
+        pushWakeChoice = pushWakeChoice,
+        debugEventStreamEnabled = values.boolean(KEY_DEBUG_EVENT_STREAM, true)
         )
     }
 
@@ -134,4 +135,5 @@ object SettingsSnapshotMapper {
     const val KEY_SMS_SAVED_SENDERS_ONLY = "sms_saved_senders_only"
     const val KEY_SIP_ENGINE_CHOICE = "sip_engine_choice"
     const val KEY_FSI_EXPLAINER_DISMISSED = "fsi_explainer_dismissed"
+    const val KEY_DEBUG_EVENT_STREAM = "debug_event_stream_enabled"
 }

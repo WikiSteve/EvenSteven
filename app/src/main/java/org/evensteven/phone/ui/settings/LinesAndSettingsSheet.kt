@@ -77,6 +77,7 @@ import org.evensteven.phone.service.SipForegroundService
 import org.evensteven.phone.service.canUseFullScreenIntentCompat
 import org.evensteven.phone.service.shouldShowFsiExplainer
 import org.evensteven.phone.sip.SipEngineKind
+import org.evensteven.phone.diagnostics.EvenStevenEvents
 import org.evensteven.phone.sms.SmsRoleAction
 import org.evensteven.phone.telecom.ScreeningRoleAction
 
@@ -203,18 +204,14 @@ fun LinesAndSettingsSheet(
         if (uri != null) {
             onPickCustomRingback(uri)
                 .onSuccess { name ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.custom_ringback_saved, name),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val saved = context.getString(R.string.custom_ringback_saved, name)
+                    Toast.makeText(context, saved, Toast.LENGTH_SHORT).show()
+                    EvenStevenEvents.text(kind = "toast", text = saved)
                 }
                 .onFailure {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.custom_ringback_failed),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val failed = context.getString(R.string.custom_ringback_failed)
+                    Toast.makeText(context, failed, Toast.LENGTH_SHORT).show()
+                    EvenStevenEvents.text(kind = "toast", text = failed)
                 }
         }
     }
@@ -363,10 +360,18 @@ fun LinesAndSettingsSheet(
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Push Endpoint", app.pushNotificationManager.currentShareableEndpoint()))
                         Toast.makeText(context, R.string.push_endpoint_copied, Toast.LENGTH_SHORT).show()
+                        EvenStevenEvents.text(
+                            kind = "toast",
+                            text = context.getString(R.string.push_endpoint_copied)
+                        )
                     },
                     onTestWakeClick = {
                         app.pushNotificationManager.handleIncomingPushWake()
                         Toast.makeText(context, R.string.push_test_triggered, Toast.LENGTH_SHORT).show()
+                        EvenStevenEvents.text(
+                            kind = "toast",
+                            text = context.getString(R.string.push_test_triggered)
+                        )
                     }
                 )
             }

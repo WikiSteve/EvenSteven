@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.evensteven.phone.EvenStevenApp
 import org.evensteven.phone.R
+import org.evensteven.phone.diagnostics.EvenStevenEvents
 import org.evensteven.phone.messaging.RelayMessagePort
 import org.evensteven.phone.messaging.RelayPairingOffer
 import org.evensteven.phone.model.SipAccount
@@ -46,7 +47,11 @@ internal fun MessageServerRow(account: SipAccount) {
     var pairing by remember(account.id) { mutableStateOf(false) }
     if (relay == null && !isVoipMs(account.domain)) return
 
-    fun say(text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    fun say(text: Int) {
+        val message = context.getString(text)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        EvenStevenEvents.text(kind = "toast", text = message)
+    }
     fun read(text: String?) {
         offer = RelayPairingOffer.parse(text.orEmpty())
         if (offer == null) say(R.string.msgserver_bad)

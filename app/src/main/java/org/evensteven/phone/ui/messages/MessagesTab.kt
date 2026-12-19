@@ -37,6 +37,7 @@ import org.evensteven.phone.messaging.VoipMessageSendResult
 import org.evensteven.phone.model.AccountStatus
 import org.evensteven.phone.model.RegistrationState
 import org.evensteven.phone.model.SipAccount
+import org.evensteven.phone.diagnostics.EvenStevenEvents
 import org.evensteven.phone.model.VoipConversation
 import org.evensteven.phone.model.VoipMessage
 import org.evensteven.phone.model.labelRes
@@ -221,11 +222,9 @@ fun MessageThreadSheet(
                                 if (sent) {
                                     threadState = reduceThreadUiState(threadState, ThreadUiEvent.DraftChanged(""))
                                 } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.messages_mms_picture_not_sent),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                    val notSent = context.getString(R.string.messages_mms_picture_not_sent)
+                                    Toast.makeText(context, notSent, Toast.LENGTH_SHORT).show()
+                                    EvenStevenEvents.text(kind = "toast", text = notSent)
                                 }
                             }
                         }.start()
@@ -310,11 +309,9 @@ fun MessageThreadSheet(
             onCopy = { item ->
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 cm?.setPrimaryClip(ClipData.newPlainText("SIP Message", item.body))
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.messages_copied),
-                    Toast.LENGTH_SHORT
-                ).show()
+                val copied = context.getString(R.string.messages_copied)
+                Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+                EvenStevenEvents.text(kind = "toast", text = copied)
                 threadState = reduceThreadUiState(threadState, ThreadUiEvent.ActionDismissed)
             },
             onDelete = { item ->

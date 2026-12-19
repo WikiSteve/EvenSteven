@@ -75,6 +75,7 @@ import org.evensteven.phone.ui.CallHistoryIndicator
 import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.DeviceContact
 import org.evensteven.phone.model.RegistrationState
+import org.evensteven.phone.diagnostics.EvenStevenEvents
 import org.evensteven.phone.model.UnifiedCallRecord
 import org.evensteven.phone.model.labelRes
 import java.text.SimpleDateFormat
@@ -258,11 +259,9 @@ fun ContactCardSheet(
                         val copy = ContactActionMapping.copyAction(contact)
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText(copy.label, copy.number))
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.contact_number_copied),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        val copied = context.getString(R.string.contact_number_copied)
+                        Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
+                        EvenStevenEvents.text(kind = "toast", text = copied)
                     }
                 )
                 ContactActionCircle(
@@ -270,11 +269,9 @@ fun ContactCardSheet(
                     label = stringResource(R.string.tab_favorites),
                     onClick = {
                         onAddToFavorites()
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.add_to_favorites),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        val added = context.getString(R.string.add_to_favorites)
+                        Toast.makeText(context, added, Toast.LENGTH_SHORT).show()
+                        EvenStevenEvents.text(kind = "toast", text = added)
                     }
                 )
             }

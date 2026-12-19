@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.evensteven.phone.diagnostics.EvenStevenEvents
+import org.evensteven.phone.diagnostics.InCallEventSites
 
 /**
  * Equal-width control tile. Tiles share the row via weight(1f) instead of a fixed width, so
@@ -60,7 +62,23 @@ internal fun RowScope.PixelControlTile(
             modifier = Modifier
                 .size(58.dp)
                 .clip(CircleShape)
-                .clickable(enabled = enabled, onClick = onClick)
+                .clickable(
+                    enabled = enabled,
+                    onClick = {
+                        // Issue #489: exactly one press event per physical press,
+                        // emitted here for every control tile. Call sites must not
+                        // emit again for the same press. After-state is null: the
+                        // following call_state event carries the transition.
+                        InCallEventSites.pressTile(
+                            dispatcher = EvenStevenEvents.dispatcher,
+                            tag = testTag,
+                            active = active,
+                            enabled = enabled,
+                            stateDescription = stateDescription,
+                        )
+                        onClick()
+                    }
+                )
                 .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
                 // After clickable (slices 1-3 pattern): merges the icon's label
                 // CD into the clickable node and attaches the on/off state.

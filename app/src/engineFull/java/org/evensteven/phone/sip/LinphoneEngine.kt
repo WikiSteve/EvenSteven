@@ -1736,8 +1736,22 @@ class LinphoneEngine(
         return runCatching {
             val audio = call.audioStats
             val params = call.currentParams
+            val videoEnabled = params?.isVideoEnabled == true
             val audioPt = params?.usedAudioPayloadType
-            val videoPt = if (params?.isVideoEnabled == true) params.usedVideoPayloadType else null
+            val videoPt = if (videoEnabled) params.usedVideoPayloadType else null
+            // Issue #489: the pinned SDK exposes per-stream stats; video is read
+            // only while video is negotiated so a stale/empty stream never adds noise.
+            val video = if (videoEnabled) runCatching { call.videoStats }.getOrNull() else null
+            // Camera facts are Core-level, not part of CallStats (javap 5.4.129:
+            // Core.getVideoDevice / Core.getCurrentPreviewVideoDefinition).
+            // Each read is isolated: an SDK throw must not discard the whole snapshot.
+            val cameraDevice = if (videoEnabled) runCatching { core.videoDevice }.getOrNull() else null
+            val previewSize = if (videoEnabled) {
+                runCatching { core.currentPreviewVideoDefinition }.getOrNull()
+                    ?.let { LinphoneStatsMapping.previewSize(it.width, it.height) }
+            } else {
+                null
+            }
             val enc = fromLinphoneEncryption(params?.mediaEncryption)
             val srtpSuite = audio?.srtpSuite?.name.orEmpty()
             val encText = when {
@@ -1769,7 +1783,23 @@ class LinphoneEngine(
                 discardedPackets = (audio?.rtpDiscarded ?: 0).coerceAtLeast(0),
                 jitterMs = jitterMs.coerceAtLeast(0f),
                 roundTripMs = rttMs,
-                iceState = audio?.iceState?.name ?: "unknown"
+                iceState = audio?.iceState?.name ?: "unknown",
+                // Issue #489 extensions. Only javap-verified 5.4.129 sources are
+                // read; everything the pinned SDK does not expose stays null.
+                videoDirection = LinphoneStatsMapping.directionToken(params?.videoDirection?.name),
+                bitrateKbps = LinphoneStatsMapping.aggregateBitrateKbps(
+                    audioDownloadKbps = audio?.downloadBandwidth,
+                    audioUploadKbps = audio?.uploadBandwidth,
+                    videoDownloadKbps = video?.downloadBandwidth,
+                    videoUploadKbps = video?.uploadBandwidth,
+                ),
+                packetLoss = LinphoneStatsMapping.cumulativePacketLoss(
+                    audio = audio?.rtpCumPacketLoss,
+                    video = video?.rtpCumPacketLoss,
+                ),
+                cameraFacing = LinphoneStatsMapping.cameraFacing(cameraDevice),
+                cameraWidth = previewSize?.first,
+                cameraHeight = previewSize?.second
             )
         }.getOrNull()
     }

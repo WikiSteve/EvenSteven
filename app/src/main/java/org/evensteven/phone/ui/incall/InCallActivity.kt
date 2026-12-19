@@ -30,6 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import org.evensteven.phone.R
 import org.evensteven.phone.EvenStevenApp
+import org.evensteven.phone.diagnostics.EvenStevenEvents
+import org.evensteven.phone.diagnostics.InCallEventSites
+import org.evensteven.phone.diagnostics.InCallTags
 import org.evensteven.phone.model.CallTransportType
 import org.evensteven.phone.model.ThemeMode
 import org.evensteven.phone.model.UnifiedCallInfo
@@ -349,12 +352,22 @@ class InCallActivity : ComponentActivity() {
             // Confirming rechecks RECORD_AUDIO at tap time (never cached)
             // and still requires the persisted opt-in in the coordinator.
             if (showRecordingConsent) {
+                val consentTitle = stringResource(R.string.recording_consent_title)
+                val consentBody = stringResource(R.string.recording_consent_body)
+                LaunchedEffect(showRecordingConsent, consentTitle) {
+                    EvenStevenEvents.text(
+                        kind = "dialog",
+                        text = "$consentTitle: $consentBody",
+                        screen = InCallEventSites.SCREEN
+                    )
+                }
                 AlertDialog(
                     onDismissRequest = { showRecordingConsent = false },
-                    title = { Text(stringResource(R.string.recording_consent_title)) },
-                    text = { Text(stringResource(R.string.recording_consent_body)) },
+                    title = { Text(consentTitle) },
+                    text = { Text(consentBody) },
                     confirmButton = {
                         TextButton(onClick = {
+                            EvenStevenEvents.press(InCallTags.RECORDING_CONSENT_START)
                             showRecordingConsent = false
                             val grantedNow = ContextCompat.checkSelfPermission(
                                 hostContext, Manifest.permission.RECORD_AUDIO
@@ -368,7 +381,10 @@ class InCallActivity : ComponentActivity() {
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showRecordingConsent = false }) {
+                        TextButton(onClick = {
+                            EvenStevenEvents.press(InCallTags.RECORDING_CONSENT_CANCEL)
+                            showRecordingConsent = false
+                        }) {
                             Text(stringResource(R.string.recording_consent_cancel))
                         }
                     }

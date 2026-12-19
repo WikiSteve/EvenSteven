@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.evensteven.phone.R
+import org.evensteven.phone.diagnostics.EvenStevenEvents
 import org.evensteven.phone.model.AvailableLinesSnapshot
 import org.evensteven.phone.model.CallLineId
 import org.evensteven.phone.model.LineTransportKind
@@ -264,6 +266,13 @@ fun StrictRouteErrorDialog(
     onDismiss: () -> Unit
 ) {
     val display = strictRouteErrorDisplay(message)
+    // Issue #489: shown-text event for the route-error banner. Only the fixed,
+    // non-personal title is emitted - the message can embed a handle, account
+    // label, number or SIP input, so it never enters the debug stream.
+    val title = stringResource(display.titleRes)
+    LaunchedEffect(title) {
+        EvenStevenEvents.text(kind = "banner", text = "route_error: $title", screen = "main")
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {

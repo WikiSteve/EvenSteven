@@ -283,6 +283,18 @@ class SettingsRepository(context: Context) {
         _settings.value = _settings.value.copy(fsiExplainerDismissed = dismissed)
     }
 
+    /**
+     * #489 debug stream master switch. Stored like every other setting; the
+     * consumer ANDs it with BuildConfig.DEBUG so release stays inert.
+     * No developer-settings UI exists yet, so this accessor is the switch.
+     */
+    fun setDebugEventStreamEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEBUG_EVENT_STREAM, SettingsValueEncoder.encodeBoolean(enabled)).apply()
+        _settings.value = _settings.value.copy(debugEventStreamEnabled = enabled)
+    }
+
+    fun isDebugEventStreamEnabled(): Boolean = _settings.value.debugEventStreamEnabled
+
     /** Stores the raw value verbatim; unknown strings are preserved, never mapped to a default. Null removes the key (absent). */
     fun setSipEngineChoiceRaw(raw: String?) {
         prefs.edit().putString(KEY_SIP_ENGINE_CHOICE, SettingsValueEncoder.encodeSipEngineChoiceRaw(raw)).apply()
@@ -350,6 +362,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_RECORDING_CONSENT = SettingsSnapshotMapper.KEY_RECORDING_CONSENT
         private const val KEY_SMS_SAVED_SENDERS_ONLY = SettingsSnapshotMapper.KEY_SMS_SAVED_SENDERS_ONLY
         private const val KEY_FSI_EXPLAINER_DISMISSED = SettingsSnapshotMapper.KEY_FSI_EXPLAINER_DISMISSED
+        private const val KEY_DEBUG_EVENT_STREAM = SettingsSnapshotMapper.KEY_DEBUG_EVENT_STREAM
         private const val KEY_SIP_ENGINE_CHOICE = SettingsSnapshotMapper.KEY_SIP_ENGINE_CHOICE
         private const val KEY_PUSH_UP_TOKEN = "push_up_token"
     }
