@@ -54,7 +54,21 @@ object RemoteControlAppServer {
     @Volatile
     private var runningHooks: Hooks? = null
 
+    @Volatile
+    private var runningFilesDir: File? = null
+
     val isRunning: Boolean get() = runningServer?.isRunning == true
+
+    /**
+     * Enabled state for service keep-alive predicates: the running hooks
+     * when the server is up, else the provisioning marker file.
+     */
+    fun isEnabledNow(): Boolean {
+        val hooks = runningHooks
+        if (hooks != null) return runCatching { hooks.isEnabled() }.getOrDefault(false)
+        val dir = runningFilesDir ?: return false
+        return RemoteControlKeyLoader.isEnabled(dir)
+    }
 
     @Synchronized
     fun start(
@@ -100,6 +114,7 @@ object RemoteControlAppServer {
         if (started) {
             runningServer = server
             runningHooks = hooks
+            runningFilesDir = filesDir
             Log.i(TAG, "remote_server_start result=ok port=${server.boundPort}")
         } else {
             Log.w(TAG, "remote_server_start result=bind_failed")
@@ -112,6 +127,7 @@ object RemoteControlAppServer {
         val server = runningServer ?: return
         runningServer = null
         runningHooks = null
+        runningFilesDir = null
         runCatching { server.stop() }
         Log.i(TAG, "remote_server_stop result=done")
     }

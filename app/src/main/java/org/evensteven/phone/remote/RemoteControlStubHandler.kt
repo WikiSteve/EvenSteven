@@ -3,6 +3,7 @@ package org.evensteven.phone.remote
 import org.evensteven.remotecontrol.RemoteControlHandlerResult
 import org.evensteven.remotecontrol.RemoteControlRequestContext
 import org.evensteven.remotecontrol.RemoteControlRequestHandler
+import org.json.JSONObject
 
 /**
  * W1 transport placeholder handler (issue #489 fast-build).
@@ -16,14 +17,21 @@ import org.evensteven.remotecontrol.RemoteControlRequestHandler
  * W2/W3 dispatcher there; delete this file then. No transport/auth
  * logic lives here by design. Handler error codes must be schema
  * `errorBody` enum values (pipeline sanitizes anything else).
+ * F17: build session.status result JSON with org.json.JSONObject (correct
+ * escaping incl control chars) instead of manual replace.
  */
 internal class RemoteControlStubHandler : RemoteControlRequestHandler {
     override fun handle(context: RemoteControlRequestContext): RemoteControlHandlerResult =
         when (context.envelope.action) {
-            "session.status", "ping" -> RemoteControlHandlerResult.Result(
-                "{\"active\":true,\"controllerLabel\":\"${escapeJson(context.peerLabel)}\"," +
-                    "\"transport\":\"${sessionTransportName(context)}\",\"idleTimeoutSec\":300}"
-            )
+            "session.status", "ping" -> {
+                val json = JSONObject().apply {
+                    put("active", true)
+                    put("controllerLabel", context.peerLabel)
+                    put("transport", sessionTransportName(context))
+                    put("idleTimeoutSec", 300)
+                }
+                RemoteControlHandlerResult.Result(json.toString())
+            }
             "seen.get", "action.tap", "action.text", "action.key", "action.long_press",
             "action.swipe", "session.stop", "seen", "act", "dial" ->
                 RemoteControlHandlerResult.Error(
@@ -35,9 +43,6 @@ internal class RemoteControlStubHandler : RemoteControlRequestHandler {
                 message = "unknown action"
             )
         }
-
-    private fun escapeJson(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun sessionTransportName(context: RemoteControlRequestContext): String =
         when (context.transport.name) {

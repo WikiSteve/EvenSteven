@@ -179,7 +179,7 @@ class SipForegroundService : Service() {
         val cfg = app.settingsRepository.current
         val shouldStayAlive = app.sipAccountRepository.getAccounts().any { it.enabled } ||
             cfg.embeddedTailscaleEnabled ||
-            RemoteControlKeyLoader.isEnabled(applicationContext.filesDir) ||
+            RemoteControlAppServer.isEnabledNow() ||
             (cfg.pushEnabled && cfg.pushMode == org.evensteven.phone.push.PushMode.DIRECT_NTFY)
         if (shouldStayAlive) {
             start(applicationContext)

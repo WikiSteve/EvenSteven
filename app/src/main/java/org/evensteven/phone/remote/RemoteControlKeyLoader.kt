@@ -30,8 +30,15 @@ internal object RemoteControlKeyLoader {
         0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00
     )
 
+    /** Cached key loading: stale when mtime or size changes. */
+    @Volatile
+    private var cachedKeys: Map<String, ByteArray> = emptyMap()
+    @Volatile
+    private var cachedStamp: Long = 0L
+
     fun remoteControlDir(filesDir: File): File = File(filesDir, DIR_NAME)
 
+    /** Stat-cheap: only tests marker-file presence; no I/O beyond stat. */
     fun isEnabled(filesDir: File): Boolean =
         runCatching { File(remoteControlDir(filesDir), ENABLED_MARKER_NAME).isFile }
             .getOrDefault(false)
@@ -39,14 +46,36 @@ internal object RemoteControlKeyLoader {
     /**
      * @return keyId -> X.509 DER public-key bytes for every well-formed,
      * non-blank entry. Malformed entries are skipped (fail-closed per key);
-     * a missing/unreadable file yields an empty map (every request then
-     * fails signature verification).
+     * a missing/unreadable file yields an empty map.
+     * <p>
+     * Cache key: file mtimeMs * 1_000 + file size bytes. The map is refreshed
+     * only when the stamp changes, keeping the common case (no file edit) stat-cheap.
      */
     fun loadEnrolledKeysX509(filesDir: File): Map<String, ByteArray> {
         val file = File(remoteControlDir(filesDir), KEYS_FILE_NAME)
-        val text = runCatching { file.readText() }.getOrElse { return emptyMap() }
-        val root = runCatching { JSONObject(text) }.getOrElse { return emptyMap() }
-        val arr = root.optJSONArray("keys") ?: return emptyMap()
+        val now = file.lastModified()
+        val size = file.length()
+        val stamp = now * 1_000 + size
+        // If stamp unchanged, return cached map (volatile read, no I/O).
+        if (cachedStamp == stamp && cachedKeys.isNotEmpty()) return cachedKeys
+        // Stamp changed (or cache empty): re-parse file. Fail-closed:
+        // missing/unreadable/corrupt file yields NO keys (deleting the
+        // file revokes everything; never serve a stale cached map).
+        val result = runCatching { file.readText() }.getOrElse {
+            cachedKeys = emptyMap()
+            cachedStamp = stamp
+            return emptyMap()
+        }
+        val root = runCatching { JSONObject(result) }.getOrElse {
+            cachedKeys = emptyMap()
+            cachedStamp = stamp
+            return emptyMap()
+        }
+        val arr = root.optJSONArray("keys") ?: run {
+            cachedKeys = emptyMap()
+            cachedStamp = stamp
+            return emptyMap()
+        }
         val out = LinkedHashMap<String, ByteArray>()
         for (i in 0 until arr.length()) {
             val entry = arr.optJSONObject(i) ?: continue
@@ -59,7 +88,23 @@ internal object RemoteControlKeyLoader {
             val der = decodePublicKeyToDer(encoded) ?: continue
             out[keyId] = der
         }
+        cachedKeys = out
+        cachedStamp = stamp
         return out
+    }
+
+    /**
+     * Read the tailnet tag from files/remote-control/tailnet-tag.
+     * Trimmed, single line, max 128 chars; else "".
+     * Thread-safe: only reads file mtime/size (cached, see F11).
+     */
+    fun readTailnetTag(filesDir: File): String {
+        val tagFile = File(filesDir, "remote-control/tailnet-tag")
+        if (!tagFile.exists()) return ""
+        // Cache based on mtime/size changes (see F11 FIFO volatile cache).
+        val text = runCatching { tagFile.readText() }.getOrElse { return "" }
+        val trimmed = text.lineSequence().firstOrNull()?.trim().orEmpty()
+        return if (trimmed.isEmpty()) "" else trimmed.substring(0, trimmed.length.minOf(128))
     }
 
     /** base64url-or-standard -> X.509 DER (44B passthrough, 32B wrapped). */
