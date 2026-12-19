@@ -26,7 +26,7 @@ internal class RemoteControlStubHandler : RemoteControlRequestHandler {
             "session.status", "ping" -> {
                 val json = JSONObject().apply {
                     put("active", true)
-                    put("controllerLabel", context.peerLabel)
+                    put("controllerLabel", escapeJson(context.peerLabel))
                     put("transport", sessionTransportName(context))
                     put("idleTimeoutSec", 300)
                 }
@@ -43,6 +43,11 @@ internal class RemoteControlStubHandler : RemoteControlRequestHandler {
                 message = "unknown action"
             )
         }
+
+    /** F17: use org.json.JSONObject for correct escaping of control chars. */
+    private fun escapeJson(value: String): String {
+        return JSONObject().apply { put("key", value) }.getString("key")
+    }
 
     private fun sessionTransportName(context: RemoteControlRequestContext): String =
         when (context.transport.name) {

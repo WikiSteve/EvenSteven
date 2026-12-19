@@ -136,10 +136,12 @@ class SipForegroundService : Service() {
         // service. The per-request enabled gate + Ed25519 allowlist live
         // in RemoteControlAppServer's hooks (W4 session manager swaps in
         // there); handler is the W1 stub until W2/W3 dispatch lands.
+        val tailnetRequiredTag = { RemoteControlKeyLoader.readTailnetTag(applicationContext.filesDir) }
         RemoteControlAppServer.start(
             filesDir = applicationContext.filesDir,
             handler = RemoteControlStubHandler(),
             tailnetManager = app.embeddedTailscaleManager,
+            tailnetRequiredTag = tailnetRequiredTag,
         )
         scope.launch {
             app.sipAccountRepository.accounts.collectLatest { accounts ->

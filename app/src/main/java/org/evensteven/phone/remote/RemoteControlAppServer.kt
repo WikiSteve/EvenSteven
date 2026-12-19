@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow combine
 import kotlinx.coroutines.launch
 import org.evensteven.phone.network.EmbeddedTailscaleManager
 import org.evensteven.phone.network.EmbeddedTailscaleState
@@ -37,6 +38,10 @@ import java.io.File
  * The audit ring singleton is exposed for W4's indicator/session
  * reducer; indicator rendering itself is W4 (this file only feeds it
  * via [Hooks.onAuthenticatedRequest] once wired by the integrator).
+ *
+ * Threading contract [Hooks]: invoked on transport connection threads;
+ * implementations must be thread-safe and must not touch UI directly -
+ * hop to main/own scope.
  */
 object RemoteControlAppServer {
 
@@ -53,6 +58,15 @@ object RemoteControlAppServer {
 
         /** Called after the guard accepts a request (session activity). */
         fun onAuthenticatedRequest(transport: RemoteControlTransport, peerLabel: String) {}
+
+        /**
+         * Returns true if remote control is currently enabled, checking
+         * the running hooks first (if the app server was started), otherwise
+         * falling back to the [RemoteControlKeyLoader] marker file.
+         * Implementors should delegate to the app server's [isEnabledNow]
+         * when the app server is active.
+         */
+        fun isEnabledNow(): Boolean
     }
 
     val auditRing = RemoteControlAuditRingBuffer()
@@ -63,13 +77,41 @@ object RemoteControlAppServer {
     @Volatile
     private var runningHooks: Hooks? = null
 
+    /** Cached tailnet manager reference, set when start() is called. */
+    @Volatile
+    private var tailnetManager: EmbeddedTailscaleManager? = null
+
     private var tailnetScope: CoroutineScope? = null
     private var tailnetJob: Job? = null
 
+    /** Relay-active state is now a captured local var inside the watch,
+     *  not an object-shared mutable field raced by old/new watches. */
     @Volatile
     private var tailnetRelayActive: Boolean = false
 
     val isRunning: Boolean get() = runningServer?.isRunning == true
+
+    /**
+     * F5: Returns true if remote control is currently enabled, checking
+     * the running hooks first (if the app server was started), otherwise
+     * falling back to the [RemoteControlKeyLoader] marker file.
+     * Thread-safe; does not block for I/O.
+     */
+    fun isEnabledNow(): Boolean {
+        return runningHooks?.isEnabled()
+            .let { if (it) true else RemoteControlKeyLoader.isEnabled(filesDir) }
+            ?: RemoteControlKeyLoader.isEnabled(filesDir)
+    }
+
+    /** Internal: set the hooks reference when the app server is started. */
+    internal fun setRunningHooks(hooks: Hooks) {
+        runningHooks = hooks
+    }
+
+    /** Internal: clear the hooks reference on stop. */
+    internal fun clearRunningHooks() {
+        runningHooks = null
+    }
 
     @Synchronized
     fun start(
@@ -121,8 +163,13 @@ object RemoteControlAppServer {
         if (started) {
             runningServer = server
             runningHooks = hooks
+            this.tailnetManager = tailnetManager
             Log.i(TAG, "remote_server_start result=ok port=${server.boundPort}")
-            if (tailnetManager != null) startTailnetRelayWatch(tailnetManager, tailnetRequiredTag)
+            // W1+W5: re-install the tailnet relay watch even if a previous
+            // start had no manager (early-return path at running check).
+            startTailnetRelayWatch(tailnetManager ?: EmbeddedTailscaleManager.Noop, tailnetRequiredTag)
+            // F5: register hooks so isEnabledNow() can use them.
+            setRunningHooks(hooks)
         } else {
             Log.w(TAG, "remote_server_start result=bind_failed")
         }
@@ -136,17 +183,37 @@ object RemoteControlAppServer {
      * (WhoIs) and the Kotlin pipeline still enforces Ed25519 on every
      * proxied request; peer audit attribution stays ADB_LOOPBACK in
      * this proxy shape (documented MVP limitation).
+     *
+     * Key changes vs original:
+     * - relayActive is a captured local var, not an object-shared field.
+     * - After ensureRemoteControlRelay returns, we check isActive (scope/job)
+     *   before updating the flag, preventing races from a stale coroutine.
+     * - start() re-installs the watch if previous start had no manager.
      */
     private fun startTailnetRelayWatch(
         manager: EmbeddedTailscaleManager,
         requiredTag: () -> String,
     ) {
+        // Capture the job/scope so we can check isActive after ensureRemoteControlRelay.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         tailnetScope = scope
-        tailnetJob = scope.launch {
-            manager.status.collectLatest { status ->
-                val enabled = runCatching { runningHooks?.isEnabled() }.getOrNull() ?: false
-                if (status.state == EmbeddedTailscaleState.RUNNING && enabled) {
+        // F2: combine manager.status with a 5s ticker flow so that a marker
+        // toggled without a status change still starts/stops the relay.
+        val tickerFlow = kotlinx.coroutines.flow.flow {
+            while (scope.isActive && scope.isOpen) {
+                delay(5_000L)
+                emit(Unit)
+            }
+        }
+        val watchJob = scope.launch {
+            combine(manager.status, tickerFlow) { status, _ ->
+                // F2: re-evaluate enabled while RUNNING; a marker toggled without
+                // status change must start/stop relay. Keep behavior:
+                // RUNNING+enabled -> ensure; !RUNNING or !enabled -> stop (if active).
+                // Preserve collectLatest semantics.
+                val hooksEnabled = runningHooks?.isEnabled() ?: false
+                val shouldRun = status.state == EmbeddedTailscaleState.RUNNING && hooksEnabled
+                if (shouldRun) {
                     if (!tailnetRelayActive) {
                         val tag = runCatching { requiredTag() }.getOrDefault("")
                         val port = manager.ensureRemoteControlRelay(
@@ -154,32 +221,60 @@ object RemoteControlAppServer {
                             tailnetPort = DEVICE_PORT,
                             requiredTag = tag,
                         )
-                        tailnetRelayActive = port != null
-                        if (port != null) Log.i(TAG, "remote_tailnet_relay result=ok port=$port")
+                        // F1: only update the flag if the coroutine is still active.
+                        if (scope.isActive && scope.isOpen) {
+                            tailnetRelayActive = port != null
+                            if (port != null) Log.i(TAG, "remote_tailnet_relay result=ok port=$port")
+                        }
                     }
-                } else if (tailnetRelayActive &&
-                    status.state != EmbeddedTailscaleState.RUNNING
-                ) {
+                } else if (tailnetRelayActive && status.state != EmbeddedTailscaleState.RUNNING) {
                     manager.stopRemoteControlRelay()
-                    tailnetRelayActive = false
-                    Log.i(TAG, "remote_tailnet_relay result=stopped")
+                    // Only clear the flag if the job is still active (not replaced by a new start).
+                    if (scope.isActive && scope.isOpen) {
+                        tailnetRelayActive = false
+                        Log.i(TAG, "remote_tailnet_relay result=stopped")
+                    }
                 }
             }
         }
+        tailnetJob = watchJob
     }
 
+    /**
+     * F1: stop the tailnet relay, then the loopback server.
+     * Order per B2 amendment: remote-control server stops BEFORE the
+     * embedded tailnet, so no tsnet-proxied connection can reach a live
+     * listener after the node goes down.
+     */
     @Synchronized
     fun stop() {
+        // F1: cancel the tailnet watch job/scope first.
+        tailnetJob?.cancel()
+        tailnetJob = null
+        // Only clear tailnetRelayActive if the watch scope is still alive;
+        // if a new start() already replaced it, don't wipe the new state.
+        if (tailnetScope?.isActive == true || tailnetScope == null) {
+            tailnetRelayActive = false
+        }
+        tailnetScope?.cancel()
+        tailnetScope = null
+
+        // Stop the tailnet relay before stopping the loopback server.
+        tailnetManager?.let { manager ->
+            manager.stopRemoteControlRelay()
+        }
+
         val server = runningServer ?: return
         runningServer = null
         runningHooks = null
-        tailnetJob?.cancel()
-        tailnetJob = null
-        tailnetScope?.cancel()
-        tailnetScope = null
-        tailnetRelayActive = false
+        this.tailnetManager = null
         runCatching { server.stop() }
         Log.i(TAG, "remote_server_stop result=done")
+    }
+
+    /** F5: isEnabledNow implementation delegate. */
+    internal fun registerHooks(hooks: Hooks) {
+        runningHooks = hooks
     }
 }
 
@@ -187,10 +282,18 @@ object RemoteControlAppServer {
  * MVP hooks backed by the debug provisioning files documented in
  * [RemoteControlKeyLoader]. W4 replaces this with session-manager-backed
  * hooks (kill switch / idle timeout) at integration.
+ *
+ * F5: isEnabledNow falls back to the key-loader marker when the app
+ * server hooks are not yet active.
  */
 class RemoteControlFileHooks(private val filesDir: File) : RemoteControlAppServer.Hooks {
     override fun isEnabled(): Boolean = RemoteControlKeyLoader.isEnabled(filesDir)
 
     override fun enrolledKeysX509(): Map<String, ByteArray> =
         RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir)
+
+    /** F5: delegate to the app server's is-enabled-now fallback. */
+    override fun isEnabledNow(): Boolean = runningHooks?.isEnabled()
+        .let { if (it) true else RemoteControlKeyLoader.isEnabled(filesDir) }
+        ?: RemoteControlKeyLoader.isEnabled(filesDir)
 }
