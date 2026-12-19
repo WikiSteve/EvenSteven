@@ -495,4 +495,11 @@
     <string name="account_caller_id_provider_note">מספר מזהה המתקשר נקבע על ידי הספק. ספקים רבים מציגים חיפוש CNAM משלהם במקום השם שנשלח.</string>
     <string name="account_caller_id_name_error">עד 15 תווים, בלי מירכאות או תווי בקרה.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">נשלט דרך %1$s</string>
+    <string name="remote_control_banner_tap_to_end">הקש כדי לסיים את ההפעלה</string>
+    <string name="remote_control_banner_cd">השליטה מרחוק פעילה. הקש כדי לסיים את ההפעלה.</string>
+    <string name="remote_control_settings_title">שליטה מרחוק (#489)</string>
+    <string name="remote_control_settings_subtitle">כשמופעל, בקר מותאם יכול לקרוא ולשלוט באפליקציה זו. ההפעלות פגות לאחר 5 דקות של חוסר פעילות. כיבוי מסיים כל הפעלה פעילה.</string>
+    <string name="remote_control_paired_keys">מפתחות בקר מותאמים: %1$d</string>
 </resources>

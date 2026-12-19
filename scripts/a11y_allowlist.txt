@@ -35,3 +35,4 @@ clickable-unlabeled app/src/main/java/org/evensteven/phone/ui/dialpad/DialpadKey
 clickable-unlabeled app/src/main/java/org/evensteven/phone/ui/dialpad/DialpadKeypad.kt:size(64.dp) # label rendered by DialKeyLabel Text (digit/letters) inside helper; checker cannot see through call
 clickable-unlabeled app/src/main/java/org/evensteven/phone/ui/dialpad/DialpadKeypad.kt:height(58.dp) # label rendered by DialKeyLabel Text (digit/letters) inside helper; checker cannot see through call
 clickable-unlabeled app/src/main/java/org/evensteven/phone/ui/dialpad/DialpadKeypad.kt:height(60.dp) # label rendered by DialKeyLabel Text (digit/letters) inside helper; checker cannot see through call
+clickable-unlabeled app/src/main/java/org/evensteven/phone/remote/RemoteControlIntegration.kt:node.clickable # DTO property read during seen-JSON serialization, not a UI clickable modifier (checker false positive)

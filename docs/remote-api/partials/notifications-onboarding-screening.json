@@ -1,0 +1,1653 @@
+{
+  "area": "notifications-onboarding-screening",
+  "base": "fb3000b7",
+  "entries": [
+    {
+      "id": "notif_sip_incoming_call",
+      "parent": "SipForegroundService",
+      "kind": "notification",
+      "role": "incoming_sip_call",
+      "label": {
+        "text": "<remoteName or remoteNumber>",
+        "stringResource": "R.string.notif_answer; R.string.notif_decline",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "android13_callstyle: Notification.CallStyle.forIncomingCall(caller, declineIntent, answerIntent), category call, ongoing",
+        "compat_fallback: pre-31 or when CallStyle notify fails; PRIORITY_MAX, explicit Answer/Decline actions",
+        "full_screen: setFullScreenIntent when incomingPresentation == FULL_SCREEN (FSI allowed or API < 34); keyguard state does not gate FSI",
+        "notification_only: when canUseFullScreenIntentCompat is false on API 34+",
+        "public_lockscreen_version: generic R.string.history_unknown title, no identity and no actions",
+        "posted_as_id_1002 on channel evensteven_sip_incoming"
+      ],
+      "actions": [
+        "answer (R.string.notif_answer) -> PendingIntent.getBroadcast CallActionReceiver.ACTION_ANSWER (requestCode 1, data evensteven:sip/<callId>)",
+        "decline (R.string.notif_decline) -> PendingIntent.getBroadcast CallActionReceiver.ACTION_DECLINE (requestCode 2, data evensteven:sip/<callId>)",
+        "tap or full-screen intent -> PendingIntent.getActivity InCallActivity (requestCode 0)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:375",
+      "dataSource": "UnifiedCallInfo from CallCoordinator.callState/_sipActiveCall",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:375",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Posted by UnifiedCallCoordinator.showSipIncomingCallUi when SipCallTransitions.shouldShowIncomingUi is true and the call is not in endedSipCallKeys; FSI availability comes from FullScreenIntentCompat.canUseFullScreenIntentCompat.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:375",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:375-469; app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:1631-1648; app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:18-29,59-66; app/src/main/java/org/evensteven/phone/service/CallActionReceiver.kt:37-54; app/src/main/res/values/strings.xml:191-192,363",
+      "dataRefAlso": "callId, remoteName, remoteNumber, lineLabel"
+    },
+    {
+      "id": "notif_sip_ongoing_call",
+      "parent": "SipForegroundService",
+      "kind": "notification",
+      "role": "ongoing_sip_call",
+      "label": {
+        "text": "<remoteName or remoteNumber>",
+        "stringResource": "R.string.notif_hangup",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "android13_callstyle_with_service: Notification.CallStyle.forOngoingCall(caller, hangupIntent), chronometer, posted via startForeground id 1004",
+        "compat_fallback: plain notification id 1002 with text '<phase_active> • <lineLabel>' and Hang up action",
+        "no_public_version: ongoing builder does not set a redacted lockscreen version",
+        "cancels_incoming_id_1002 before posting",
+        "fgs_mask: ACTIVE_AUDIO or ACTIVE_VIDEO; camera bit excluded when CAMERA not granted"
+      ],
+      "actions": [
+        "hang up (R.string.notif_hangup) -> PendingIntent.getBroadcast CallActionReceiver.ACTION_HANGUP (requestCode 3, data evensteven:sip/<callId>)",
+        "tap -> PendingIntent.getActivity InCallActivity (requestCode 0)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:471",
+      "dataSource": "UnifiedCallInfo from CallCoordinator",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:471",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Posted on SIP call connect/state updates (app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:1678,1555,1568,2047,2212,2361). CallStyle path requires API 31+ and a live SipForegroundService instance; otherwise the compat builder posts id 1002.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:471",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:471-551; app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:59-66; app/src/main/res/values/strings.xml:110,193",
+      "dataRefAlso": "callId, remoteName, remoteNumber, lineLabel, isVideoCall, connectedAtMs"
+    },
+    {
+      "id": "notif_sip_missed_call",
+      "parent": "SipForegroundService",
+      "kind": "notification",
+      "role": "missed_sip_call",
+      "label": {
+        "text": "EvenSteven / Missed <lineLabel> call: <caller>",
+        "stringResource": "R.string.notif_missed_call",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "posted_as_id_1003 on channel evensteven_essential_missed",
+        "auto_cancel_on_tap",
+        "category_missed_call",
+        "no_call_back_action",
+        "no_mark_read_action"
+      ],
+      "actions": [
+        "tap -> PendingIntent.getActivity MainActivity (requestCode 11)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:553",
+      "dataSource": "UnifiedCallInfo + SipCallTransitions.classifyEnded",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:553",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Posted only when ended.isMissed is true (app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:2407-2413). Title is R.string.app_name and text is R.string.notif_missed_call(lineLabel, remoteName.ifBlank { remoteNumber }).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:553",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:553-570; app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:2404-2413; app/src/main/java/org/evensteven/phone/service/SipCallTransitions.kt:28-36; app/src/main/res/values/strings.xml:3,190",
+      "dataRefAlso": "lineLabel, remoteName, remoteNumber, ended cause/duration app/src/main/java/org/evensteven/phone/sip/SipCallTransitions.kt:40 classifyEnded"
+    },
+    {
+      "id": "notif_sip_incoming_message",
+      "parent": "SipForegroundService",
+      "kind": "notification",
+      "role": "incoming_sip_message",
+      "label": {
+        "text": "<senderName> (<lineLabel>) / <body>",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "posted_as_id 2000 + (threadKey.hashCode() and 0x0FFF)",
+        "channel evensteven_sip_messages, PRIORITY_HIGH, category message",
+        "big_text_style with full body",
+        "auto_cancel_on_tap"
+      ],
+      "actions": [
+        "tap -> PendingIntent.getActivity MainActivity with EXTRA_OPEN_MESSAGE_THREAD (requestCode = notification id); opening the thread marks it read in MainActivity"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:572",
+      "dataSource": "SavedVoipMessage from voipMessageRepository.saveIncoming",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:572",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Posted only when activeMessageThreadKey != saved.threadKey (app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:2548-2558); when the thread is already open it is marked read instead. Mark-read happens on thread open (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:441-449), not from a notification action.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:572",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:572-601; app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:2540-2559; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:197-224,441-449",
+      "dataRefAlso": "remoteDisplayName, body, threadKey; account.effectiveLabel"
+    },
+    {
+      "id": "notif_sip_foreground_status",
+      "parent": "SipForegroundService",
+      "kind": "notification",
+      "role": "foreground_service_status",
+      "label": {
+        "text": "EvenSteven SIP / <registration summary>",
+        "stringResource": "R.string.notif_no_accounts; R.plurals.notif_all_online; R.plurals.notif_connecting; R.plurals.notif_offline; R.plurals.notif_partial_online",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "no_accounts: R.string.notif_no_accounts",
+        "all_online: R.plurals.notif_all_online",
+        "connecting: R.plurals.notif_connecting",
+        "offline: R.plurals.notif_offline",
+        "partial: R.plurals.notif_partial_online",
+        "ongoing + silent, channel evensteven_sip_status (IMPORTANCE_MIN, no badge)",
+        "posted_as_id_1001 via ServiceCompat.startForeground (onCreate and after call teardown)"
+      ],
+      "actions": [
+        "tap -> PendingIntent.getActivity MainActivity (requestCode 10)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:633",
+      "dataSource": "SipAccountRepository.accounts + CallCoordinator.accountStatuses",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:633",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "The foreground service starts it in onCreate (app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:76-108) and restores it after a call ends (clearCallNotification, :551-579); updateStatusNotification skips while a SIP call is primary.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:633",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:72-156,367-373,603-631; app/src/main/res/values/strings.xml:6,181-194",
+      "dataRefAlso": "enabled accounts, RegistrationState (REGISTERED/REGISTERING/...), SipStatus"
+    },
+    {
+      "id": "notif_cellular_incoming_call",
+      "parent": "CellularCallManager",
+      "kind": "notification",
+      "role": "incoming_cellular_call",
+      "label": {
+        "text": "<cellular identity title> / SIM (<line>) • <number>",
+        "stringResource": "R.string.sim_badge; R.string.notif_answer; R.string.notif_decline",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "android13_callstyle: Notification.CallStyle.forIncomingCall(caller, declineOrHangupIntent, answerIntent)",
+        "full_screen_intent when incomingPresentation == FULL_SCREEN",
+        "public_lockscreen_version: generic R.string.history_unknown, no identity/actions",
+        "compat_fallback: PRIORITY_MAX with Answer/Decline actions",
+        "posted_as_id_2001 on channel cellular_incoming_call"
+      ],
+      "actions": [
+        "answer (R.string.notif_answer) -> PendingIntent.getActivity InCallActivity with CallActionReceiver.ACTION_ANSWER (requestCode 22, data evensteven:cellular/<callId>)",
+        "decline (R.string.notif_decline) -> PendingIntent.getBroadcast CallActionReceiver.ACTION_DECLINE (requestCode 21)",
+        "tap -> PendingIntent.getActivity InCallActivity (requestCode 20)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:966",
+      "dataSource": "UnifiedCallInfo from Telecom Call.Details",
+      "dataRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:966",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "Posted by postCellularNotification when a SIM call is primary (app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:538). Title/body come from cellularNotificationIdentity: name, else number, else Unknown; body omits the number when it is not shown.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:966",
+      "stringRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:896-1016,538-540,1135-1137; app/src/main/java/org/evensteven/phone/telecom/CellularNotificationIdentity.kt:17-30; app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:18-29; app/src/main/res/values/strings.xml:191-192,363",
+      "dataRefAlso": "callId, remoteName, remoteNumber, lineLabel (falls back to R.string.sim_badge at app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:615,707), phase"
+    },
+    {
+      "id": "notif_cellular_ongoing_call",
+      "parent": "CellularCallManager",
+      "kind": "notification",
+      "role": "ongoing_cellular_call",
+      "label": {
+        "text": "<cellular identity title> / SIM (<line>) • <number>",
+        "stringResource": "R.string.sim_badge; R.string.notif_hangup",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "android13_callstyle: Notification.CallStyle.forOngoingCall(caller, declineOrHangupIntent)",
+        "chronometer when connectedAtMs > 0",
+        "public_lockscreen_version: generic R.string.history_unknown",
+        "compat_fallback: Hang up action",
+        "posted_as_id_2001 on channel cellular_ongoing_call"
+      ],
+      "actions": [
+        "hang up (R.string.notif_hangup) -> PendingIntent.getBroadcast CallActionReceiver.ACTION_HANGUP (requestCode 21, data evensteven:cellular/<callId>)",
+        "tap -> PendingIntent.getActivity InCallActivity (requestCode 20)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:970",
+      "dataSource": "UnifiedCallInfo from Telecom Call.Details",
+      "dataRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:970",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "Posted by postCellularNotification for a non-INCOMING phase; cancelled by cancelCellularNotification when the call ends (app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:306,381,540,1018-1021).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:970",
+      "stringRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:896-1021; app/src/main/java/org/evensteven/phone/telecom/CellularNotificationIdentity.kt:17-30; app/src/main/res/values/strings.xml:193,363",
+      "dataRefAlso": "callId, remoteName, remoteNumber, lineLabel (falls back to R.string.sim_badge at app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:615,707), phase, connectedAtMs"
+    },
+    {
+      "id": "channel_sip_status",
+      "parent": "SipForegroundService",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "SIP Registration",
+        "stringResource": "R.string.channel_sip_status",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id evensteven_sip_status",
+        "IMPORTANCE_MIN",
+        "setShowBadge(false)"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:259",
+      "dataSource": "SipForegroundService.createNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:259",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Created in onCreate before the first startForeground.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:259",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:256-266; app/src/main/res/values/strings.xml:6"
+    },
+    {
+      "id": "channel_sip_incoming",
+      "parent": "SipForegroundService",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "Incoming Calls",
+        "stringResource": "R.string.channel_incoming_calls",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id evensteven_sip_incoming",
+        "IMPORTANCE_HIGH",
+        "lockscreenVisibility PUBLIC",
+        "default ringtone sound with USAGE_NOTIFICATION_RINGTONE",
+        "vibration enabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:273",
+      "dataSource": "SipForegroundService.createNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:273",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Used by the SIP incoming-call notification.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:273",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:267-282,320; app/src/main/res/values/strings.xml:7"
+    },
+    {
+      "id": "channel_sip_ongoing",
+      "parent": "SipForegroundService",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "Active Calls",
+        "stringResource": "R.string.channel_ongoing_calls",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id evensteven_sip_ongoing",
+        "IMPORTANCE_DEFAULT",
+        "no sound",
+        "vibration disabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:284",
+      "dataSource": "SipForegroundService.createNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:284",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Used by the SIP ongoing-call notification.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:284",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:283-292,321; app/src/main/res/values/strings.xml:8"
+    },
+    {
+      "id": "channel_essential_missed",
+      "parent": "SipForegroundService",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "Missed & Essential Calls",
+        "stringResource": "R.string.channel_essential_missed",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id evensteven_essential_missed",
+        "IMPORTANCE_HIGH",
+        "lockscreenVisibility PUBLIC"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:294",
+      "dataSource": "SipForegroundService.createNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:294",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Used by the SIP missed-call notification.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:294",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:293-301,322; app/src/main/res/values/strings.xml:9"
+    },
+    {
+      "id": "channel_sip_messages",
+      "parent": "SipForegroundService",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "SIP Messages",
+        "stringResource": "R.string.channel_sip_messages",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id evensteven_sip_messages",
+        "IMPORTANCE_HIGH",
+        "lockscreenVisibility PUBLIC",
+        "vibration enabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:303",
+      "dataSource": "SipForegroundService.createNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:303",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Used by the incoming SIP message notification.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:303",
+      "stringRef": "app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:302-311,323; app/src/main/res/values/strings.xml:261"
+    },
+    {
+      "id": "channel_cellular_incoming",
+      "parent": "CellularCallManager",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "Incoming Calls",
+        "stringResource": "R.string.channel_incoming_calls",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id cellular_incoming_call",
+        "IMPORTANCE_HIGH",
+        "lockscreenVisibility PUBLIC",
+        "no sound (Android Telecom plays the SIM ringtone)",
+        "vibration disabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:873",
+      "dataSource": "CellularCallManager.ensureNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:873",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "Created when CellularCallManager is constructed/initialized.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:873",
+      "stringRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:870-883,1135; app/src/main/res/values/strings.xml:7"
+    },
+    {
+      "id": "channel_cellular_ongoing",
+      "parent": "CellularCallManager",
+      "kind": "other",
+      "role": "notification_channel",
+      "label": {
+        "text": "Active Calls",
+        "stringResource": "R.string.channel_ongoing_calls",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "id cellular_ongoing_call",
+        "IMPORTANCE_DEFAULT",
+        "no sound",
+        "vibration disabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:885",
+      "dataSource": "CellularCallManager.ensureNotificationChannels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:885",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "visible when parent (CellularCallManager) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:885",
+      "stringRef": "app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:884-893,1136; app/src/main/res/values/strings.xml:8"
+    },
+    {
+      "id": "push_wake_coordinator",
+      "parent": "PushNotificationManager",
+      "kind": "other",
+      "role": "push_wake_coordinator",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "push_disabled: inactive, no client",
+        "unified_push: distributor registration; status 'Ready (<distributor>)', 'Registering with <distributor>…' or 'No UnifiedPush distributor installed'",
+        "direct_ntfy: SSE client; status 'Connecting…', connected detail, or 'Invalid ntfy server URL'",
+        "web_push_encrypted: decrypt with device keys, drop when not for this device, JSON type=cancel ends the wake",
+        "wake: 12s partial wakelock, start SipForegroundService, invoke onWakeSip"
+      ],
+      "actions": [
+        "start SipForegroundService",
+        "invoke onWakeSip callback",
+        "register/unregister UnifiedPush distributor"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt:37",
+      "dataSource": "SettingsSnapshot + SipAccountRepository + DirectNtfyClient/UnifiedPushProtocol",
+      "dataRef": "app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt:37",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Posts no user notification itself; it only raises the SIP foreground service and wakes SIP. Started/updated from SipForegroundService.onCreate and settings changes.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt:37",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt:37-128,166-253; app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:131; UnifiedPushReceiver.kt",
+      "dataRefAlso": "pushEnabled, pushMode, pushDistributorPackage, pushUnifiedEndpoint, pushNtfyServerUrl, pushNtfyTopic, pushWebPushEncrypted, ntfy auth token, web push keys"
+    },
+    {
+      "id": "fsi_availability_gate",
+      "parent": "FullScreenIntentCompat",
+      "kind": "other",
+      "role": "full_screen_intent_gate",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "API < 34: FSI always allowed",
+        "API >= 34 + NotificationManager.canUseFullScreenIntent true: FULL_SCREEN",
+        "API >= 34 + canUseFullScreenIntent false: NOTIFICATION only",
+        "keyguard locked/unlocked does not change the presentation decision",
+        "direct InCallActivity launch allowed when incoming and (FSI allowed or device unlocked and screen on)"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:59",
+      "dataSource": "NotificationManager.canUseFullScreenIntent + PowerManager/KeyguardManager",
+      "dataRef": "app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:59",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Shared by SIP and cellular incoming notifications (app/src/main/java/org/evensteven/phone/service/SipForegroundService.kt:377-381; app/src/main/java/org/evensteven/phone/telecom/CellularCallManager.kt:898-901) and by UnifiedCallCoordinator's direct-launch decision (app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:1637-1648).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:18",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:18-66; app/src/main/java/org/evensteven/phone/service/UnifiedCallCoordinator.kt:1631-1648",
+      "dataRefAlso": "sdkInt, canUseFullScreenIntent, isKeyguardLocked, isDeviceLocked, isInteractive"
+    },
+    {
+      "id": "fsi_explainer_banner",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "settings_row",
+      "role": "fsi_explainer_banner",
+      "label": {
+        "text": "Full-screen calls are not allowed",
+        "stringResource": "R.string.fsi_explainer_title; R.string.fsi_explainer_subtitle; R.string.battery_opt_action",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "Close icon uses R.string.close"
+      },
+      "states": [
+        "visible only API 34+, canUseFsi false, not dismissed",
+        "dismissed persisted as fsiExplainerDismissed"
+      ],
+      "actions": [
+        "Settings -> ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT (falls back to app details settings)",
+        "Close -> persist dismissal"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:430",
+      "dataSource": "SettingsSnapshot.fsiExplainerDismissed + NotificationManager FSI state",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:430",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Visibility is shouldShowFsiExplainer(sdkInt, canUseFsi, dismissed) (app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:56-57), evaluated in app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:296-309.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:430",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:436",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:398-446,417,423,430,434,436; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:296-309,593-618; app/src/main/java/org/evensteven/phone/service/FullScreenIntentCompat.kt:55-57; app/src/main/res/values/strings.xml:333-334",
+      "dataRefAlso": "fsiExplainerDismissed, canUseFsi, sdkInt"
+    },
+    {
+      "id": "banner_battery_optimization",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "settings_row",
+      "role": "battery_optimization_banner",
+      "label": {
+        "text": "Battery optimization active / Exclude EvenSteven from battery optimization for reliable incoming SIP calls / Settings",
+        "stringResource": "R.string.battery_opt_title; R.string.battery_opt_subtitle; R.string.battery_opt_action",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when at least one SIP account is enabled and the app is not ignoring battery optimizations",
+        "Settings button opens ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+        "falls back to ACTION_APPLICATION_DETAILS_SETTINGS when the first intent cannot be launched"
+      ],
+      "actions": [
+        "Settings (R.string.battery_opt_action) -> onOpenBatterySettings"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:388",
+      "dataSource": "PowerManager.isIgnoringBatteryOptimizations + SipAccountRepository",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:388",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Rendered as settings item key 'battery_opt_banner' only when sipAccounts.any { it.enabled } && !isIgnoringBatteryOpt (app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:272-294).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:388",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:356-396,375,381,388,391; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:165-172,272-294; app/src/main/res/values/strings.xml:330-332",
+      "dataRefAlso": "packageName, enabled SIP accounts, isIgnoringBatteryOpt"
+    },
+    {
+      "id": "permission_startup_request",
+      "parent": "MainActivity",
+      "kind": "permission_prompt",
+      "role": "runtime_permission_request",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "launched on first composition only when some permission is missing",
+        "base set: RECORD_AUDIO, READ_CONTACTS, READ_PHONE_STATE, CALL_PHONE, ANSWER_PHONE_CALLS",
+        "sdk >= 33 adds POST_NOTIFICATIONS",
+        "sdk >= 31 adds BLUETOOTH_CONNECT",
+        "system permission dialogs; result refreshes contacts/phone state, SIMs and call log"
+      ],
+      "actions": [
+        "grant / deny / grant subset (system dialog)",
+        "result callback -> refreshContactsPermission, hasPhonePermission, simRepository.refreshSims, callLogRepository.refreshAll"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:6",
+      "dataSource": "MainPermissionDecisions + PackageManager.checkSelfPermission",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:6",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Requested from LaunchedEffect(Unit) in MainActivity (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:451-457) through ActivityResultContracts.RequestMultiplePermissions (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:358-365).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:6",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:6-21; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:358-365,451-457; app/src/main/AndroidManifest.xml:7-25",
+      "dataRefAlso": "startupPermissions(sdkInt), missingPermissions"
+    },
+    {
+      "id": "notification_permission_request",
+      "parent": "MainActivity",
+      "kind": "permission_prompt",
+      "role": "notification_permission",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "requested only on API 33+ as part of the startup multi-permission dialog",
+        "POST_NOTIFICATIONS declared in the manifest",
+        "denial suppresses all SIP/cellular/missed/message notifications at the OS level"
+      ],
+      "actions": [
+        "allow / don't allow (system dialog)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:13",
+      "dataSource": "MainPermissionDecisions.startupPermissions",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:13",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Bundled into the startup RequestMultiplePermissions launch; no separate rationale UI exists.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:12",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:12-14; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:451-457; app/src/main/AndroidManifest.xml:15",
+      "dataRefAlso": "Manifest.permission.POST_NOTIFICATIONS"
+    },
+    {
+      "id": "permission_call_log_after_dialer",
+      "parent": "MainActivity",
+      "kind": "permission_prompt",
+      "role": "call_log_permission_request",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "only after the default-dialer role is granted",
+        "requests READ_CALL_LOG and WRITE_CALL_LOG when missing",
+        "Play policy: call-log access only while holding the default dialer role"
+      ],
+      "actions": [
+        "grant / deny (system dialog)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:23",
+      "dataSource": "MainPermissionDecisions + DefaultDialerHelper.isDefaultDialer",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:23",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Launched from the defaultDialerLauncher result callback (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:367-386) only when the role is held and permissions are missing.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:23",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:23-35; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:367-386; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt:28-34; app/src/main/AndroidManifest.xml:23-24",
+      "dataRefAlso": "isDefaultDialer, granted READ_CALL_LOG/WRITE_CALL_LOG"
+    },
+    {
+      "id": "permission_contacts_tab_prompt",
+      "parent": "ContactsTab",
+      "kind": "permission_prompt",
+      "role": "contacts_tab_permission_block",
+      "label": {
+        "text": "Allow Contacts & Phone permissions for SIM calls and call history",
+        "stringResource": "R.string.contacts_permission_msg",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "shown when contacts or phone permission is missing (canShowContactsContent false)",
+        "Allow button requests READ_CONTACTS, READ_PHONE_STATE, CALL_PHONE"
+      ],
+      "actions": [
+        "Allow -> permissionsLauncher.launch(contactsTabPermissions())"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/ContactsTab.kt:49",
+      "dataSource": "hasContactsPermission/hasPhonePermission from PackageManager",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/ContactsTab.kt:49",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "ContactsTab is composed with hasPermission = canShowContactsContent(hasContacts, hasPhone) (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1132-1139).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/ContactsTab.kt:49",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1132-1139; app/src/main/java/org/evensteven/phone/ui/ContactsTab.kt:49-67; app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:37-44; app/src/main/res/values/strings.xml:42-43",
+      "dataRefAlso": "READ_CONTACTS, READ_PHONE_STATE"
+    },
+    {
+      "id": "permission_camera_for_video_call",
+      "parent": "MainActivity",
+      "kind": "permission_prompt",
+      "role": "camera_permission_on_demand",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "requested only when placing a video call without CAMERA",
+        "pending call action runs after grant; dropped after denial"
+      ],
+      "actions": [
+        "grant -> place the pending video call",
+        "deny -> pending action cleared"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:429",
+      "dataSource": "MainPermissionDecisions.needsCameraPermissionForCall",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:429",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Requested from placeCallAndCloseDialpad before the call is placed (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:416-439,406-414).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:48",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/MainPermissionDecisions.kt:48-49; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:406-439; app/src/main/AndroidManifest.xml:10",
+      "dataRefAlso": "withVideo, hasCamera (Manifest.permission.CAMERA)"
+    },
+    {
+      "id": "role_default_dialer_main_banner",
+      "parent": "MainActivity",
+      "kind": "role_prompt",
+      "role": "default_dialer_role",
+      "label": {
+        "text": "Set EvenSteven as default phone app / Required for native GSM/SIM calls and the Pixel call screen",
+        "stringResource": "R.string.default_dialer_title; R.string.default_dialer_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "Close icon uses R.string.close"
+      },
+      "states": [
+        "visible when isDefaultDialer is false and banner not dismissed for this composition",
+        "compact layout below 308dp or fontScale >= 1.2",
+        "dismiss only hides locally (remember, not persisted)"
+      ],
+      "actions": [
+        "Set default -> RoleManager ROLE_DIALER request (API 29+) or ACTION_CHANGE_DEFAULT_DIALER",
+        "Close -> dismiss banner"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:848",
+      "dataSource": "RoleManager/TelecomManager via DefaultDialerHelper",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:848",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Role state re-read on resume and on ACTION_DEFAULT_DIALER_CHANGED (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:467-499).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:848",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:294-304,367-386,467-530,848-964; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt:16-52; app/src/main/res/values/strings.xml:25-27,51",
+      "dataRefAlso": "isRoleHeld(ROLE_DIALER), defaultDialerPackage"
+    },
+    {
+      "id": "role_default_dialer_settings_banner",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "role_prompt",
+      "role": "default_dialer_role",
+      "label": {
+        "text": "Set EvenSteven as default phone app / Required for native GSM/SIM calls and the Pixel call screen",
+        "stringResource": "R.string.default_dialer_title; R.string.default_dialer_subtitle; R.string.default_dialer_active",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "not held: primaryContainer banner with Set default button (R.string.set_default)",
+        "held: secondaryContainer banner with R.string.default_dialer_active and no button",
+        "compact layout below 300dp internal width or fontScale >= 1.2"
+      ],
+      "actions": [
+        "Set default -> same role request as the main banner"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:122",
+      "dataSource": "RoleManager/TelecomManager via DefaultDialerHelper",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:122",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Settings sheet item key 'default_dialer' (app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:251-256).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:122",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:162",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:63-171,102,122,146,162; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:251-256; app/src/main/res/values/strings.xml:25-28",
+      "dataRefAlso": "isDefaultDialer"
+    },
+    {
+      "id": "role_call_screening_banner",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "role_prompt",
+      "role": "call_screening_role",
+      "label": {
+        "text": "Screen calls with EvenSteven / Optional. Your default phone app stays unchanged.",
+        "stringResource": "R.string.screening_role_title; R.string.screening_role_subtitle; R.string.screening_role_action; R.string.screening_role_active",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "UNAVAILABLE (SDK < 29): banner hidden",
+        "REQUEST_SCREENING: request button shown",
+        "OPEN_DEFAULT_APPS_SETTINGS: request button shown, opens system Default-apps settings (Samsung-style unavailable role)",
+        "ALREADY_HELD: secondaryContainer banner with R.string.screening_role_active, no button",
+        "compact layout below 300dp internal width or fontScale >= 1.2"
+      ],
+      "actions": [
+        "Set up screening -> RoleManager ROLE_CALL_SCREENING request or ACTION_MANAGE_DEFAULT_APPS_SETTINGS"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt; app/src/main/java/org/evensteven/phone/telecom/ScreeningRoleAction.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:242",
+      "dataSource": "RoleManager(ROLE_CALL_SCREENING) via DefaultDialerHelper.callScreeningRoleState",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:242",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Action is decided by decideScreeningRoleAction (unsupported first, held before availability). Request re-reads the role at tap time and the launcher callback only re-reads role state; it never requests call-log permissions or changes dialer defaults.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:242",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:281",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:173-290,223,242,243,266,281,282; app/src/main/java/org/evensteven/phone/telecom/ScreeningRoleAction.kt:12-66; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt:54-105; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:388-396,532-548; app/src/main/res/values/strings.xml:394-397",
+      "dataRefAlso": "supported (SDK >= 29), roleAvailable, roleHeld"
+    },
+    {
+      "id": "role_sms_banner",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "role_prompt",
+      "role": "sms_role",
+      "label": {
+        "text": "Text messages with EvenSteven / Optional. Your default messages app stays unchanged.",
+        "stringResource": "R.string.sms_role_title; R.string.sms_role_subtitle; R.string.sms_role_action; R.string.sms_role_active",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "UNAVAILABLE in release builds (proof flavor only): banner hidden",
+        "REQUEST_SMS: request button shown",
+        "OPEN_DEFAULT_APPS_SETTINGS: request button shown",
+        "ALREADY_HELD: secondaryContainer banner with R.string.sms_role_active, no button"
+      ],
+      "actions": [
+        "Set up texting -> SMS role request or ACTION_MANAGE_DEFAULT_APPS_SETTINGS"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt; app/src/main/java/org/evensteven/phone/sms/SmsRoleSupport.kt; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:347",
+      "dataSource": "SmsRoleSupportHolder.actionFor",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:347",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Proof flavor only; release action is UNAVAILABLE (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:550-564).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:347",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:292-354,347; app/src/main/java/org/evensteven/phone/sms/SmsRoleSupport.kt:10-31; app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:398-404,550-564; app/src/main/res/values/strings.xml:398-401",
+      "dataRefAlso": "SmsRoleAction (UNAVAILABLE/REQUEST_SMS/OPEN_DEFAULT_APPS_SETTINGS/ALREADY_HELD)"
+    },
+    {
+      "id": "screening_section_header",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "section_header",
+      "label": {
+        "text": "Call screening",
+        "stringResource": "R.string.screening_section_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:109",
+      "dataSource": "static text (no state field); see dataRefAlso/dataRef",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:109",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:109",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:97-111; app/src/main/res/values/strings.xml:402"
+    },
+    {
+      "id": "screening_enable_switch",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "screening_master_toggle",
+      "label": {
+        "text": "Screen incoming calls / Help decide which incoming cellular calls ring.",
+        "stringResource": "R.string.screening_enable_title; R.string.screening_enable_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "checked = screeningEnabled",
+        "on: reveals sub-toggles, number editor and lists",
+        "off: only disclaimer remains"
+      ],
+      "actions": [
+        "toggle -> onSetScreeningEnabled -> persist screeningConfig.enabled"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:113",
+      "dataSource": "SettingsSnapshot.screeningEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:113",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Writes go through LinesAndSettingsSheet.onSetScreeningEnabled which copies onto the persisted config (app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:121-124).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:113",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:113-118; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:414-428,1226-1230; app/src/main/res/values/strings.xml:403-404",
+      "dataRefAlso": "screeningEnabled"
+    },
+    {
+      "id": "screening_disclaimer_text",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "disclaimer",
+      "label": {
+        "text": "Screens incoming cellular calls Android delivers to EvenSteven. Calls may still ring when contacts access, the screening role, or caller details are unavailable. SIP and outgoing calls are not screened.",
+        "stringResource": "R.string.screening_disclaimer",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "always shown, even when screening is disabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:120",
+      "dataSource": "static text (no state field); see dataRefAlso/dataRef",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:120",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:120",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:120-124; app/src/main/res/values/strings.xml:414"
+    },
+    {
+      "id": "screening_contacts_only_switch",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "screening_policy_toggle",
+      "label": {
+        "text": "Contacts only / Silently reject callers who are not saved contacts.",
+        "stringResource": "R.string.screening_contacts_only_title; R.string.screening_contacts_only_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when screeningEnabled",
+        "checked = screeningRejectUnknown"
+      ],
+      "actions": [
+        "toggle -> persist screeningConfig.rejectUnknown"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:128",
+      "dataSource": "SettingsSnapshot.screeningRejectUnknown",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:128",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:128",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:126-133; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:121-124; app/src/main/res/values/strings.xml:405-406",
+      "dataRefAlso": "screeningRejectUnknown"
+    },
+    {
+      "id": "screening_reject_withheld_switch",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "screening_policy_toggle",
+      "label": {
+        "text": "Reject withheld numbers / Silently reject calls with no caller number shown.",
+        "stringResource": "R.string.screening_reject_withheld_title; R.string.screening_reject_withheld_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when screeningEnabled",
+        "checked = screeningRejectWithheld"
+      ],
+      "actions": [
+        "toggle -> persist screeningConfig.rejectWithheld"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:134",
+      "dataSource": "SettingsSnapshot.screeningRejectWithheld",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:134",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:134",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:134-139; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:121-124; app/src/main/res/values/strings.xml:407-408",
+      "dataRefAlso": "screeningRejectWithheld"
+    },
+    {
+      "id": "screening_number_field",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "number_editor",
+      "label": {
+        "text": "Phone number",
+        "stringResource": "R.string.screening_number_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when screeningEnabled",
+        "single line text field",
+        "entries without ASCII digits or containing '@' are ignored by submit"
+      ],
+      "actions": [
+        "type number -> local state only; Block/Allow submits"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:142",
+      "dataSource": "Local composable state numberText",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:142",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:142",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:71-95,141-148; app/src/main/res/values/strings.xml:409",
+      "dataRefAlso": "numberText"
+    },
+    {
+      "id": "screening_block_button",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "rule_add_block",
+      "label": {
+        "text": "Block number",
+        "stringResource": "R.string.screening_block_number",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when screeningEnabled",
+        "enabled only when the entry has ASCII digits and no '@'",
+        "adds to explicitDeny and removes digits-equal entry from explicitAllow"
+      ],
+      "actions": [
+        "click -> onSetScreeningRules(deny + entry, allow - equal-key)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:154",
+      "dataSource": "numberText + SettingsSnapshot.explicitDeny/explicitAllow",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:154",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:154",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:73-95,150-159; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:121-124; app/src/main/res/values/strings.xml:410",
+      "dataRefAlso": "explicitDeny, explicitAllow"
+    },
+    {
+      "id": "screening_allow_button",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "rule_add_allow",
+      "label": {
+        "text": "Allow number",
+        "stringResource": "R.string.screening_allow_number",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when screeningEnabled",
+        "enabled only when the entry has ASCII digits and no '@'",
+        "adds to explicitAllow and removes digits-equal entry from explicitDeny"
+      ],
+      "actions": [
+        "click -> onSetScreeningRules(deny - equal-key, allow + entry)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:161",
+      "dataSource": "numberText + SettingsSnapshot.explicitDeny/explicitAllow",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:161",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:161",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:73-95,160-167; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:121-124; app/src/main/res/values/strings.xml:411",
+      "dataRefAlso": "explicitDeny, explicitAllow"
+    },
+    {
+      "id": "screening_blocked_list",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "rule_list_deny",
+      "label": {
+        "text": "Blocked numbers",
+        "stringResource": "R.string.screening_blocked_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "rendered only when explicitDeny is non-empty and screening is enabled",
+        "entries sorted",
+        "each row has a Remove action (R.string.remove)",
+        "entry remove button (TextButton onRemove at app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:211, string R.string.remove)"
+      ],
+      "actions": [
+        "Remove -> onSetScreeningRules(deny - entry, allow unchanged)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:169",
+      "dataSource": "SettingsSnapshot.screeningExplicitDeny",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:169",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:169",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:169-175,186-217; app/src/main/res/values/strings.xml:36,412",
+      "dataRefAlso": "explicitDeny",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:211"
+    },
+    {
+      "id": "screening_allowed_list",
+      "parent": "ScreeningSettingsSection",
+      "kind": "settings_row",
+      "role": "rule_list_allow",
+      "label": {
+        "text": "Allowed numbers",
+        "stringResource": "R.string.screening_allowed_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "rendered only when explicitAllow is non-empty and screening is enabled",
+        "entries sorted",
+        "each row has a Remove action (R.string.remove)",
+        "entry remove button (TextButton onRemove at app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:211, string R.string.remove)"
+      ],
+      "actions": [
+        "Remove -> onSetScreeningRules(deny unchanged, allow - entry)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:176",
+      "dataSource": "SettingsSnapshot.screeningExplicitAllow",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:176",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (ScreeningSettingsSection) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:176",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:176-182,186-217; app/src/main/res/values/strings.xml:36,413",
+      "dataRefAlso": "explicitAllow",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsScreeningSections.kt:211"
+    },
+    {
+      "id": "screening_service_call_response",
+      "parent": "ScreeningCallScreeningService",
+      "kind": "other",
+      "role": "screening_result_no_ui",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "ALLOW: rings, logged, notified normally",
+        "REJECT / SILENT_REJECT: disallow + reject + silence + skip notification, call log kept",
+        "NO_RESPONSE: Telecom proceeds (fail open)",
+        "outgoing calls return without responding",
+        "no in-app result screen or confirmation UI"
+      ],
+      "actions": [
+        "respondToCall once per call key (duplicate guard)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/telecom/ScreeningCallScreeningService.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/telecom/ScreeningCallScreeningService.kt:27",
+      "dataSource": "Telecom Call.Details + ScreeningCoordinator + SettingsSnapshot.screening*",
+      "dataRef": "app/src/main/java/org/evensteven/phone/telecom/ScreeningCallScreeningService.kt:27",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "User-visible effect is only the OS call behavior (ring/silence/no notification); the service itself shows no UI.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/telecom/ScreeningCallScreeningService.kt:27",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/telecom/ScreeningCallScreeningService.kt:27-171; screening-core/src/main/kotlin/org/evensteven/phone/screening/ScreeningCallResponse.kt:1-103; screening-core/src/main/kotlin/org/evensteven/phone/screening/ScreeningCoordinator.kt:48-96; app/src/main/AndroidManifest.xml:167-178",
+      "dataRefAlso": "callDirection, handlePresentation, contactDisplayName, READ_CONTACTS grant, role snapshot, screening rules"
+    },
+    {
+      "id": "manifest_runtime_permissions",
+      "parent": "AndroidManifest",
+      "kind": "other",
+      "role": "permission_declaration",
+      "label": {
+        "text": "EvenSteven",
+        "stringResource": "R.string.app_name",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "RECORD_AUDIO, CAMERA, BLUETOOTH_CONNECT, POST_NOTIFICATIONS, USE_FULL_SCREEN_INTENT",
+        "READ_CONTACTS, READ_PHONE_STATE, CALL_PHONE, READ_CALL_LOG, WRITE_CALL_LOG, ANSWER_PHONE_CALLS",
+        "MANAGE_OWN_CALLS, FOREGROUND_SERVICE, FOREGROUND_SERVICE_PHONE_CALL, FOREGROUND_SERVICE_MICROPHONE, FOREGROUND_SERVICE_CAMERA, FOREGROUND_SERVICE_DATA_SYNC",
+        "WAKE_LOCK, VIBRATE, RECEIVE_BOOT_COMPLETED, INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE, MODIFY_AUDIO_SETTINGS"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/AndroidManifest.xml",
+      "codeRef": "app/src/main/AndroidManifest.xml:15",
+      "dataSource": "Android manifest",
+      "dataRef": "app/src/main/AndroidManifest.xml:15",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Runtime prompts are decided in MainPermissionDecisions; the manifest only declares them. POST_NOTIFICATIONS and USE_FULL_SCREEN_INTENT are the notification-relevant declarations.",
+      "sourceRef": "app/src/main/AndroidManifest.xml:6",
+      "sourceRefAlso": "app/src/main/AndroidManifest.xml:5-35; app/src/main/AndroidManifest.xml:63; app/src/main/res/values/strings.xml:3",
+      "dataRefAlso": "uses-permission declarations"
+    },
+    {
+      "id": "manifest_call_screening_service",
+      "parent": "AndroidManifest",
+      "kind": "other",
+      "role": "service_declaration",
+      "label": {
+        "text": "EvenSteven",
+        "stringResource": "R.string.app_name",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "exported service bound with BIND_SCREENING_SERVICE",
+        "intent-filter android.telecom.CallScreeningService",
+        "label R.string.app_name",
+        "on API 29+ the app must hold ROLE_CALL_SCREENING"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/AndroidManifest.xml",
+      "codeRef": "app/src/main/AndroidManifest.xml:170",
+      "dataSource": "Android manifest",
+      "dataRef": "app/src/main/AndroidManifest.xml:170",
+      "enginePaths": {
+        "baresip": "not_applicable",
+        "linphone": "not_applicable",
+        "parity": "engine-neutral",
+        "parityNote": "not_applicable"
+      },
+      "conditions": "Telecom binds this only while the app holds the screening role and permission.",
+      "sourceRef": "app/src/main/AndroidManifest.xml:167",
+      "sourceRefAlso": "app/src/main/AndroidManifest.xml:167-178; app/src/main/java/org/evensteven/phone/telecom/DefaultDialerHelper.kt:54-96",
+      "dataRefAlso": "service declaration"
+    },
+    {
+      "id": "dialog_faq_guide",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "dialog",
+      "role": "guide_dialog",
+      "label": {
+        "text": "FAQ & Privacy",
+        "stringResource": "R.string.faq_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "opened from the settings header help icon",
+        "scrollable six-question FAQ list",
+        "single Close button"
+      ],
+      "actions": [
+        "Close -> dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:464",
+      "dataSource": "Static string resources faq_q1..q6 / faq_a1..a6",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:464",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "This is the only guide-style dialog in the app; there is no first-run onboarding dialog.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:464",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:461-485; app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:241-247,585; app/src/main/res/values/strings.xml:196",
+      "dataRefAlso": "R.string.faq_q1..q6, R.string.faq_a1..a6"
+    },
+    {
+      "id": "toast_push_endpoint_copied_dialog",
+      "parent": "PushConfigDialog",
+      "kind": "toast",
+      "role": "copy_feedback",
+      "label": {
+        "text": "Push endpoint URL copied",
+        "stringResource": "R.string.push_endpoint_copied",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:408",
+      "dataSource": "shareableEndpointProvider(mode, previewEndpoint, webPush)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:408",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Triggered by the copy icon in PushConfigDialog.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:408",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:403-414; app/src/main/res/values/strings.xml:307",
+      "dataRefAlso": "push endpoint / Web Push subscription JSON"
+    },
+    {
+      "id": "toast_privacy_unavailable",
+      "parent": "PrivacyNoticeDialog",
+      "kind": "toast",
+      "role": "error_feedback",
+      "label": {
+        "text": "No browser could open the privacy policy.",
+        "stringResource": "R.string.privacy_unavailable",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT",
+        "shown only when no activity handled the privacy URL"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:537",
+      "dataSource": "Intent.ACTION_VIEW resolution result",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:537",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (PrivacyNoticeDialog) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:537",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:530-539; app/src/main/res/values/strings.xml:356",
+      "dataRefAlso": "PRIVACY_POLICY_URL"
+    },
+    {
+      "id": "toast_sip_log_copied",
+      "parent": "SipLogPanel",
+      "kind": "toast",
+      "role": "copy_feedback",
+      "label": {
+        "text": "SIP log copied to clipboard",
+        "stringResource": "R.string.sip_log_copied",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT",
+        "copy button only when sipLogs is non-empty"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:605",
+      "dataSource": "sipLogs + BuildConfig.VERSION_NAME + SDK_INT",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:605",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (SipLogPanel) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:605",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:589-611; app/src/main/res/values/strings.xml:336",
+      "dataRefAlso": "SIP log lines"
+    },
+    {
+      "id": "toast_custom_ringback_saved",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "toast",
+      "role": "success_feedback",
+      "label": {
+        "text": "Custom ringback saved: <name>",
+        "stringResource": "R.string.custom_ringback_saved",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT",
+        "shown after the audio picker returns a URI and onPickCustomRingback succeeds"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:197",
+      "dataSource": "CustomRingbackManager.saveRingback result",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:197",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Triggered from the audioPickerLauncher callback (OpenDocument audio/*).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:197",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:191-211,447-455; app/src/main/res/values/strings.xml:154",
+      "dataRefAlso": "ringback file display name"
+    },
+    {
+      "id": "toast_custom_ringback_failed",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "toast",
+      "role": "error_feedback",
+      "label": {
+        "text": "Could not load audio file",
+        "stringResource": "R.string.custom_ringback_failed",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT",
+        "shown when saving the picked ringback fails"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:204",
+      "dataSource": "CustomRingbackManager.saveRingback failure",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:204",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "visible when parent (LinesAndSettingsSheet) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:204",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:191-211; app/src/main/res/values/strings.xml:155"
+    },
+    {
+      "id": "toast_push_endpoint_copied_sheet",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "toast",
+      "role": "copy_feedback",
+      "label": {
+        "text": "Push endpoint URL copied",
+        "stringResource": "R.string.push_endpoint_copied",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:356",
+      "dataSource": "PushNotificationManager.currentShareableEndpoint()",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:356",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Triggered by Copy URL in the push settings card.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:356",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:353-357; app/src/main/res/values/strings.xml:307",
+      "dataRefAlso": "push endpoint / Web Push subscription JSON"
+    },
+    {
+      "id": "toast_push_test_triggered",
+      "parent": "LinesAndSettingsSheet",
+      "kind": "toast",
+      "role": "action_feedback",
+      "label": {
+        "text": "Push wake-up triggered",
+        "stringResource": "R.string.push_test_triggered",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "Toast.LENGTH_SHORT",
+        "invokes the real handleIncomingPushWake path locally"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:360",
+      "dataSource": "PushNotificationManager.handleIncomingPushWake",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:360",
+      "enginePaths": {
+        "baresip": "shared",
+        "linphone": "shared",
+        "parity": "identical",
+        "parityNote": "same"
+      },
+      "conditions": "Triggered by Test in the push settings card when push is active.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:360",
+      "stringRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:358-361; app/src/main/java/org/evensteven/phone/push/PushNotificationManager.kt:234-243; app/src/main/res/values/strings.xml:309",
+      "dataRefAlso": "local synthetic wake"
+    },
+    {
+      "id": "screening_withheld_presentation_label",
+      "parent": "ScreeningSettingsSection",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": "Withheld number",
+        "stringResource": "R.string.caller_presentation_withheld",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "NOT rendered by any UI at this base: screening-core vocab label (model/CallerPresentationLabels.kt:38-44 maps ScreeningCallerPresentation.WITHHELD) with no production consumer of ScreeningCallerPresentation.labelRes — catalogued so the string resource is accounted for; do not treat as visible"
+      ],
+      "actions": [],
+      "codePath": "No UI call site at this base; mapping defined in CallerPresentationLabels.kt (ScreeningCallerPresentation.labelRes)",
+      "codeRef": "app/src/main/java/org/evensteven/phone/model/CallerPresentationLabels.kt:41",
+      "dataSource": "screening-core CallerPresentation.WITHHELD enum",
+      "dataRef": "screening-core/src/main/kotlin/org/evensteven/phone/screening/ScreeningRules.kt:39",
+      "enginePaths": {
+        "baresip": "none (no rendering site)",
+        "linphone": "none (no rendering site)",
+        "parity": "engine-neutral"
+      },
+      "conditions": "never visible at this base; would label a withheld-number caller only if a future consumer renders ScreeningCallerPresentation.labelRes",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/model/CallerPresentationLabels.kt:41",
+      "stringRef": "app/src/main/res/values/strings.xml:379"
+    }
+  ]
+}

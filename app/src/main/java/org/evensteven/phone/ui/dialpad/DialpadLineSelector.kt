@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -75,6 +76,7 @@ internal fun DialpadLineSelectorPill(
         modifier = modifier
             .clip(CircleShape)
             .clickable(role = Role.Button) { onClick() }
+            .testTag("dialpad_line_selector")
             // Semantics AFTER clickable so descendants merge into the
             // clickable node itself; before clickable the CD landed on a
             // parent node and TalkBack focused the clickable node unlabeled (#8).
@@ -163,8 +165,15 @@ internal fun DialpadLineMenu(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
             )
-            lines.sims.forEach { sim ->
+            lines.sims.forEachIndexed { simIndex, sim ->
                 DropdownMenuItem(
+                    modifier = Modifier.testTag(
+                        if (simIndex == 0) {
+                            "dialpad_line_menu_sim_item"
+                        } else {
+                            "dialpad_line_menu_sim_item_$simIndex"
+                        },
+                    ),
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.SimCard,
@@ -205,7 +214,7 @@ internal fun DialpadLineMenu(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
             )
-            lines.enabledSips.forEach { sip ->
+            lines.enabledSips.forEachIndexed { sipIndex, sip ->
                 val dotColor = when (sip.registrationState) {
                     RegistrationState.REGISTERED -> Color(0xFF34A853)
                     RegistrationState.REGISTERING -> Color(0xFFFBBC04)
@@ -213,6 +222,13 @@ internal fun DialpadLineMenu(
                     RegistrationState.UNREGISTERED -> MaterialTheme.colorScheme.outline
                 }
                 DropdownMenuItem(
+                    modifier = Modifier.testTag(
+                        if (sipIndex == 0) {
+                            "dialpad_line_menu_sip_item"
+                        } else {
+                            "dialpad_line_menu_sip_item_$sipIndex"
+                        },
+                    ),
                     leadingIcon = {
                         Box(
                             modifier = Modifier
@@ -238,6 +254,7 @@ internal fun DialpadLineMenu(
 
         model.emptyMessage?.let { emptyMessage ->
             DropdownMenuItem(
+                modifier = Modifier.testTag("dialpad_line_menu_empty_item"),
                 text = {
                     Text(
                         stringResource(

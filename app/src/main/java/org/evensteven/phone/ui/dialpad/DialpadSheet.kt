@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -90,6 +91,11 @@ import org.evensteven.phone.ui.isolateLtr
  * The public signature is unchanged for other teams. [initialNumber] is seed-only:
  * it pre-fills the field verbatim and never places a call by itself.
  */
+// #489 catalog id for the dialed-number field (keyboard and T9 branches
+// render it exclusively — one runtime instance at a time).
+private const val TAG_DIALPAD_NUMBER_FIELD = "dialpad_number_textfield"
+private const val TAG_DIALPAD_NUMBER_DISPLAY = "dialpad_number_display"
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun DialpadSheet(
@@ -361,6 +367,7 @@ fun DialpadSheet(
                             modifier = Modifier
                                 .weight(1f)
                                 .focusRequester(focusRequester)
+                                .testTag(TAG_DIALPAD_NUMBER_FIELD)
                         )
                     } else {
                         Box(
@@ -394,7 +401,10 @@ fun DialpadSheet(
                                 },
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                // T9 display is a Text, not the editable field:
+                                // catalog id dialpad_number_display (#505 defect 3).
+                                modifier = Modifier.testTag(TAG_DIALPAD_NUMBER_DISPLAY)
                             )
                         }
                     }
@@ -404,6 +414,7 @@ fun DialpadSheet(
                             .size(44.dp)
                             .clip(CircleShape)
                             .clickable { keyboardMode = DialpadInput.toggleKeyboardMode(keyboardMode) }
+                            .testTag("dialpad_keyboard_mode_toggle")
                             // After clickable: merges the Icon's contentDescription
                             // into this clickable node instead of leaving it unlabeled (#8).
                             .semantics(mergeDescendants = true) {}
@@ -434,6 +445,7 @@ fun DialpadSheet(
                                         number = ""
                                     }
                                 )
+                                .testTag("dialpad_backspace")
                                 // Same merge fix as the toggle above (#8): the
                                 // backspace Icon CD must label this clickable node.
                                 .semantics(mergeDescendants = true) {}

@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -220,6 +221,7 @@ fun LinesAndSettingsSheet(
     }
 
     ModalBottomSheet(
+        modifier = Modifier.testTag("settings_sheet"),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -247,7 +249,10 @@ fun LinesAndSettingsSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { showFaq = true }) {
+                    IconButton(
+                        onClick = { showFaq = true },
+                        modifier = Modifier.testTag("settings_faq_button")
+                    ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.HelpOutline,
                             contentDescription = stringResource(R.string.faq_title)
@@ -511,6 +516,52 @@ fun LinesAndSettingsSheet(
 
             item(key = "features", contentType = "settings_block") {
                 FeatureSettingsSection(model = featureModel, onAction = onFeatureAction)
+            }
+
+            // #489 W4: remote-control kill switch. Off ends any active
+            // session immediately (banner tap does the same). Pairing is
+            // via adb-provisioned keys in debug (RemoteControlKeyStore).
+            item(key = "remote_control", contentType = "settings_block") {
+                val rcState by app.remoteControlSessionManager.state.collectAsState()
+                val pairedKeyCount = remember {
+                    runCatching { app.remoteControlKeyStore.listKeys().size }
+                        .getOrDefault(0)
+                }
+                Column {
+                    SettingsSectionHeader(
+                        title = stringResource(R.string.remote_control_settings_title)
+                    )
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.remote_control_settings_title),
+                        subtitle = stringResource(R.string.remote_control_settings_subtitle),
+                        checked = rcState.isEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                app.remoteControlSessionManager.enable()
+                                // #489 W6: settings opt-in also arms the W1
+                                // listener (marker file = SFS keep-alive).
+                                runCatching {
+                                    org.evensteven.phone.remote.RemoteControlIntegration
+                                        .writeEnabledMarker(context)
+                                    org.evensteven.phone.remote.RemoteControlIntegration
+                                        .startServer(context)
+                                }
+                            } else {
+                                app.remoteControlSessionManager.stopAll()
+                                runCatching {
+                                    org.evensteven.phone.remote.RemoteControlIntegration
+                                        .enabledMarker(context).delete()
+                                }
+                            }
+                        },
+                        testTag = "remote_control_enabled"
+                    )
+                    Text(
+                        text = stringResource(R.string.remote_control_paired_keys, pairedKeyCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             if (showSipLogs) {

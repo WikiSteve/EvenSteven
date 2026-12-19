@@ -1,0 +1,1461 @@
+{
+  "area": "history-favorites",
+  "base": "fb3000b7",
+  "entries": [
+    {
+      "id": "recents_tab",
+      "parent": "root",
+      "kind": "screen",
+      "role": "screen",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selection mode: selectedKeys non-empty, selection bar replaces filter row",
+        "filter row: All/SIM/SIP chips plus optional Clear SIP",
+        "empty: logs is empty",
+        "list: one row per UnifiedCallRecord",
+        "compact layout when maxWidth < 340dp or fontScale >= 1.2"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:81",
+      "dataSource": "UnifiedCallLogRepository.callLogs (merged system CallLog + local sip_call_logs), filtered by RecentsFilter and global search; MainNavigationState for filter/selection",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/UnifiedCallLogRepository.kt:51",
+      "enginePaths": {
+        "baresip": "shared Compose UI; SIP rows recorded by UnifiedCallCoordinator for baresip calls",
+        "linphone": "shared Compose UI; same coordinator path for linphone calls",
+        "parity": "identical",
+        "parityNote": "identical record model and rendering"
+      },
+      "conditions": "hosted as MainTab.RECENTS content (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1060)",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:81"
+    },
+    {
+      "id": "favorites_tab",
+      "parent": "root",
+      "kind": "screen",
+      "role": "screen",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty state when favorites is empty",
+        "grid when favorites is non-empty"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:51",
+      "dataSource": "UnifiedCallLogRepository.favorites (local favorites table), search-filtered; AvailableLinesSnapshot for pinned line labels",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/UnifiedCallLogRepository.kt:55",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "hosted as MainTab.FAVORITES content (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1042)",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:51"
+    },
+    {
+      "id": "recents_selection_bar",
+      "parent": "recents_tab",
+      "kind": "toolbar",
+      "role": "toolbar",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only while selectedKeys is non-empty (selection mode)"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:104",
+      "dataSource": "MainNavigationState.selectedRecentKeys",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:40",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "visible when parent (recents_tab) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:104"
+    },
+    {
+      "id": "recents_selection_close_button",
+      "parent": "recents_selection_bar",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "cancel",
+        "contentDescriptionText": "Cancel"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onClearSelection: clear selected keys and leave selection mode"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:115",
+      "dataSource": "none (static icon action)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:115",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "rendered only inside recents_selection_bar",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:115",
+      "stringRef": "app/src/main/res/values/strings.xml:50 (cancel)"
+    },
+    {
+      "id": "recents_selection_count",
+      "parent": "recents_selection_bar",
+      "kind": "text",
+      "role": "status",
+      "label": {
+        "text": "Selected: {count}",
+        "stringResource": "recents_selected_count (plurals)",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "one: Selected: 1",
+        "other: Selected: n"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:122",
+      "dataSource": "selectedKeys.size",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:40",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "visible when parent (recents_selection_bar) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:122",
+      "stringRef": "app/src/main/res/values/strings.xml:209 (recents_selected_count)"
+    },
+    {
+      "id": "recents_selection_select_all_button",
+      "parent": "recents_selection_bar",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "select_all",
+        "contentDescriptionText": "Select all"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onSelectAll: select every key in filteredLogs (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1075)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:129",
+      "dataSource": "filteredLogs keys",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:590",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "rendered only inside recents_selection_bar",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:129",
+      "stringRef": "app/src/main/res/values/strings.xml:213 (select_all)"
+    },
+    {
+      "id": "recents_selection_delete_button",
+      "parent": "recents_selection_bar",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "delete",
+        "contentDescriptionText": "Delete"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onDeleteSelected: delete selected records from sip_call_logs and (default dialer with WRITE_CALL_LOG) the system CallLog, then clear selection (app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:1081)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:136",
+      "dataSource": "selectedKeys + filteredLogs",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/UnifiedCallLogRepository.kt:206",
+      "enginePaths": {
+        "baresip": "shared UI; deletes rows regardless of which engine recorded them",
+        "linphone": "shared UI; same deletion path",
+        "parity": "identical"
+      },
+      "conditions": "rendered only inside recents_selection_bar; destructive action has no confirmation dialog in this file",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:136",
+      "stringRef": "app/src/main/res/values/strings.xml:54 (delete)"
+    },
+    {
+      "id": "recents_filter_row",
+      "parent": "recents_tab",
+      "kind": "container",
+      "role": "toolbar",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "compact (maxWidth < 340dp): Clear SIP sits inside the horizontally scrollable chips row",
+        "regular (>= 340dp): Clear SIP trails outside the scrollable chips row"
+      ],
+      "actions": [
+        "horizontal scroll of chips in compact placement"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:150",
+      "dataSource": "MainNavigationState.recentsFilter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:39",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "shown only when not in selection mode",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:150"
+    },
+    {
+      "id": "recents_filter_all_chip",
+      "parent": "recents_filter_row",
+      "kind": "chip",
+      "role": "filter_chip",
+      "label": {
+        "text": "All",
+        "stringResource": "filter_all",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected when filter == ALL",
+        "unselected otherwise"
+      ],
+      "actions": [
+        "tap -> onFilterChange(RecentsFilter.ALL); selection is cleared (MainNavigationState.changeRecentsFilter)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:165",
+      "dataSource": "MainNavigationState.recentsFilter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:62",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "visible when parent (recents_filter_row) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:165",
+      "stringRef": "app/src/main/res/values/strings.xml:31 (filter_all)"
+    },
+    {
+      "id": "recents_filter_sim_chip",
+      "parent": "recents_filter_row",
+      "kind": "chip",
+      "role": "filter_chip",
+      "label": {
+        "text": "SIM",
+        "stringResource": "filter_sim",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected when filter == SIM",
+        "unselected otherwise"
+      ],
+      "actions": [
+        "tap -> onFilterChange(RecentsFilter.SIM); shows only transportType == CELLULAR rows"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:170",
+      "dataSource": "MainNavigationState.recentsFilter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:62",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "visible when parent (recents_filter_row) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:170",
+      "stringRef": "app/src/main/res/values/strings.xml:32 (filter_sim)"
+    },
+    {
+      "id": "recents_filter_sip_chip",
+      "parent": "recents_filter_row",
+      "kind": "chip",
+      "role": "filter_chip",
+      "label": {
+        "text": "SIP",
+        "stringResource": "filter_sip",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected when filter == SIP",
+        "unselected otherwise"
+      ],
+      "actions": [
+        "tap -> onFilterChange(RecentsFilter.SIP); shows only transportType == SIP rows"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:175",
+      "dataSource": "MainNavigationState.recentsFilter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainNavigationState.kt:62",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "visible when parent (recents_filter_row) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:175",
+      "stringRef": "app/src/main/res/values/strings.xml:33 (filter_sip)"
+    },
+    {
+      "id": "recents_clear_sip_button",
+      "parent": "recents_filter_row",
+      "kind": "button",
+      "role": "text_button",
+      "label": {
+        "text": "Clear SIP",
+        "stringResource": "clear_sip_logs",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible when hasVisibleSipLogs",
+        "hidden otherwise"
+      ],
+      "actions": [
+        "tap -> onClearSip: UnifiedCallLogRepository.clearSipCallLogs(), deleting every local SIP history row; no confirmation dialog in this file"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:181",
+      "dataSource": "hasVisibleSipLogs = filteredLogs.any { transportType == SIP }",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:605",
+      "enginePaths": {
+        "baresip": "shared UI; clears SIP rows recorded by either engine",
+        "linphone": "shared UI; same table",
+        "parity": "identical"
+      },
+      "conditions": "compact (<340dp): rendered inside the chips scroll row at :181; regular: trailing TextButton at :198 with onClick at :199. Icon has contentDescription null; only the text labels the button.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:181",
+      "stringRef": "app/src/main/res/values/strings.xml:39 (clear_sip_logs)",
+      "sourceRefAlso": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:199"
+    },
+    {
+      "id": "recents_empty_state",
+      "parent": "recents_tab",
+      "kind": "empty_state",
+      "role": "status",
+      "label": {
+        "text": "Call history is empty",
+        "stringResource": "recents_empty",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "shown when logs.isEmpty()"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:218",
+      "dataSource": "filteredLogs (empty)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:590",
+      "enginePaths": {
+        "baresip": "shared Compose UI (engine-agnostic)",
+        "linphone": "shared Compose UI (engine-agnostic)",
+        "parity": "identical",
+        "parityNote": "identical; no engine-specific branch"
+      },
+      "conditions": "replaces the list when no rows match filter/search",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:218",
+      "stringRef": "app/src/main/res/values/strings.xml:38 (recents_empty)"
+    },
+    {
+      "id": "recents_list",
+      "parent": "recents_tab",
+      "kind": "list",
+      "role": "list",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "shown when logs is non-empty",
+        "content padding bottom 88dp"
+      ],
+      "actions": [
+        "scroll",
+        "tap row -> recents_row behavior"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:225",
+      "dataSource": "filteredLogs",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:590",
+      "enginePaths": {
+        "baresip": "shared Compose UI; rows recorded by UnifiedCallCoordinator for baresip calls",
+        "linphone": "shared Compose UI; same coordinator path for linphone calls",
+        "parity": "identical",
+        "parityNote": "identical record model and rendering"
+      },
+      "conditions": "visible when parent (recents_tab) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:225"
+    },
+    {
+      "id": "recents_row",
+      "parent": "recents_list",
+      "kind": "row_template",
+      "role": "list_item",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "unselected",
+        "selected: secondaryContainer 45% background, avatar primary with check icon",
+        "selection mode: tap toggles selection instead of calling",
+        "regular (!compact): actions inline, star shown",
+        "compact (maxWidth < 340dp or fontScale >= 1.2): actions on second row, star hidden"
+      ],
+      "actions": [
+        "tap -> if inSelectionMode toggle selection else onCall(rec)",
+        "long-press -> haptic feedback (LONG_PRESS) and toggle selection"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:347",
+      "dataSource": "UnifiedCallRecord item of filteredLogs",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:15",
+      "enginePaths": {
+        "baresip": "shared UI; SIP rows recorded by UnifiedCallCoordinator for baresip calls",
+        "linphone": "shared UI; same coordinator path for linphone calls",
+        "parity": "identical",
+        "parityNote": "identical record model and rendering"
+      },
+      "conditions": "rendered once per record, LazyColumn key = uniqueKey; combinedClickable host is the outer Column (:354)",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:347"
+    },
+    {
+      "id": "recents_row_avatar",
+      "parent": "recents_row",
+      "kind": "avatar",
+      "role": "decoration",
+      "label": {
+        "text": "{initialChar}",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "unselected: initial character text",
+        "selected: check icon (contentDescription null)",
+        "background: primary when selected, primaryContainer when CELLULAR, surfaceContainerHighest otherwise"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:368",
+      "dataSource": "UnifiedCallRecord.initialChar, transportType, isSelected",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:36",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (recents_row) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:368"
+    },
+    {
+      "id": "recents_row_title",
+      "parent": "recents_row",
+      "kind": "text",
+      "role": "text",
+      "label": {
+        "text": "{remoteName.ifBlank { remoteNumber }}",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null,
+        "presentationResource": "R.string.caller_presentation_private | R.string.caller_presentation_payphone | R.string.caller_presentation_unavailable"
+      },
+      "states": [
+        "missed: error color",
+        "any other direction: onSurface",
+        "numeric title: LTR text direction",
+        "named title: content text direction",
+        "compact: max 2 lines",
+        "regular: max 1 line with ellipsis",
+        "no-identity system call-log rows show the presentation label as title instead of a name: private/payphone/unavailable from call-log NUMBER_PRESENTATION (model/CallerPresentationLabels.kt:52-58, injected at data/UnifiedCallLogRepository.kt:504-513, rendered via the row title at RecentsTab.kt). In-call badge never shows these (hidden when presentation is restricted)."
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:403",
+      "dataSource": "UnifiedCallRecord.remoteName / remoteNumber / direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:22",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (recents_row) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:402"
+    },
+    {
+      "id": "recents_row_subtitle",
+      "parent": "recents_row",
+      "kind": "status",
+      "role": "status",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "{title}, {subtitle} (source word appended if not already in subtitle)"
+      },
+      "states": [
+        "merged semantics: TalkBack reads one combined description for indicator, transport icon and subtitle text"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:418",
+      "dataSource": "recentRowContentDescription(rowTitle, subtitleText, sourceWord)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/RecentRowPresentation.kt:108",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "semantics(mergeDescendants = true) at :420",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentRowPresentation.kt:108"
+    },
+    {
+      "id": "recents_row_direction_indicator",
+      "parent": "recents_row_subtitle",
+      "kind": "badge",
+      "role": "status_icon",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "per-variant: Incoming call | Outgoing call | Missed call | Declined | Blocked | Answered elsewhere | Voicemail | Unknown"
+      },
+      "states": [
+        "INCOMING: CallReceived icon, primary tint",
+        "OUTGOING: CallMade icon, green tint 0xFF34A853",
+        "MISSED: CallMissed icon, error tint",
+        "REJECTED: text label",
+        "BLOCKED: text label",
+        "ANSWERED_ELSEWHERE: text label",
+        "VOICEMAIL: text label",
+        "UNKNOWN: text label"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:424",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI; direction comes from rows recorded for baresip calls",
+        "linphone": "shared UI; same record model for linphone calls",
+        "parity": "identical",
+        "parityNote": "identical rendering; no engine branch"
+      },
+      "conditions": "one variant renders per row from direction",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:18"
+    },
+    {
+      "id": "recents_row_direction_incoming",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "icon",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.phase_incoming",
+        "contentDescriptionText": "Incoming call"
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:21",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.INCOMING",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:21",
+      "stringRef": "app/src/main/res/values/strings.xml:108 (phase_incoming)"
+    },
+    {
+      "id": "recents_row_direction_outgoing",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "icon",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.history_outgoing",
+        "contentDescriptionText": "Outgoing call"
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:25",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.OUTGOING",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:25",
+      "stringRef": "app/src/main/res/values/strings.xml:357 (history_outgoing)"
+    },
+    {
+      "id": "recents_row_direction_missed",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "icon",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.history_missed",
+        "contentDescriptionText": "Missed call"
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:29",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.MISSED",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:29",
+      "stringRef": "app/src/main/res/values/strings.xml:358 (history_missed)"
+    },
+    {
+      "id": "recents_row_direction_rejected",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "text",
+      "label": {
+        "text": "Declined",
+        "stringResource": "history_declined",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:33",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.REJECTED",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:33",
+      "stringRef": "app/src/main/res/values/strings.xml:359 (history_declined)"
+    },
+    {
+      "id": "recents_row_direction_blocked",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "text",
+      "label": {
+        "text": "Blocked",
+        "stringResource": "history_blocked",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:34",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.BLOCKED",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:34",
+      "stringRef": "app/src/main/res/values/strings.xml:360 (history_blocked)"
+    },
+    {
+      "id": "recents_row_direction_answered_elsewhere",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "text",
+      "label": {
+        "text": "Answered elsewhere",
+        "stringResource": "history_elsewhere",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:35",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.ANSWERED_ELSEWHERE",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:35",
+      "stringRef": "app/src/main/res/values/strings.xml:361 (history_elsewhere)"
+    },
+    {
+      "id": "recents_row_direction_voicemail",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "text",
+      "label": {
+        "text": "Voicemail",
+        "stringResource": "history_voicemail",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:36",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.VOICEMAIL",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:36",
+      "stringRef": "app/src/main/res/values/strings.xml:362 (history_voicemail)"
+    },
+    {
+      "id": "recents_row_direction_unknown",
+      "parent": "recents_row_direction_indicator",
+      "kind": "badge",
+      "role": "text",
+      "label": {
+        "text": "Unknown",
+        "stringResource": "history_unknown",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:37",
+      "dataSource": "UnifiedCallRecord.direction",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:8",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "direction == CallDirection.UNKNOWN",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/CallHistoryIndicator.kt:37",
+      "stringRef": "app/src/main/res/values/strings.xml:363 (history_unknown)"
+    },
+    {
+      "id": "recents_row_transport_icon",
+      "parent": "recents_row_subtitle",
+      "kind": "badge",
+      "role": "icon",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "SIM: Icons.Rounded.SimCard when transportType == CELLULAR",
+        "SIP: Icons.Rounded.AlternateEmail otherwise"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:426",
+      "dataSource": "UnifiedCallRecord.transportType",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallEnums.kt:3",
+      "enginePaths": {
+        "baresip": "shared UI; SIP vs cellular is a record field, engine-independent",
+        "linphone": "shared UI; same record field",
+        "parity": "identical"
+      },
+      "conditions": "decorative: contentDescription null, meaning carried by recents_row_subtitle TalkBack description",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:426"
+    },
+    {
+      "id": "recents_row_subtitle_text",
+      "parent": "recents_row_subtitle",
+      "kind": "text",
+      "role": "text",
+      "label": {
+        "text": "{lineLabel} • {personalLabel} • {sourceLabel} • {number} • {time} • {durationSec}s",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null,
+        "nameSourceCachedResource": "R.string.history_name_source_cached",
+        "nameSourceContactResource": "R.string.history_name_source_contact"
+      },
+      "states": [
+        "blank segments filtered out",
+        "duration shown only when durationSec > 0",
+        "number segment suppressed when a name-source label is shown",
+        "source label: R.string.history_name_source_contact (Contact) | R.string.history_name_source_cached (Cached name) | none",
+        "truncated with ellipsis; compact max 2 lines, regular max 1 line"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:437",
+      "dataSource": "buildRecentSubtitle(lineLabel, timeText, durationSec, sourceLabelWord, numberAppend, personalLabelWord)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/RecentRowPresentation.kt:87",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (recents_row_subtitle) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentRowPresentation.kt:87",
+      "stringRef": "app/src/main/res/values/strings.xml:364 (history_name_source_contact), app/src/main/res/values/strings.xml:365 (history_name_source_cached)"
+    },
+    {
+      "id": "recents_row_label_button",
+      "parent": "recents_row",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "caller_label_edit_title | caller_label_add_title",
+        "contentDescriptionText": "Edit label | Add label"
+      },
+      "states": [
+        "add variant: record has no personal label",
+        "edit variant: record has a personal label"
+      ],
+      "actions": [
+        "tap -> open CallerLabelDialog for this record"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:306",
+      "dataSource": "UnifiedCallRecord.personalLabel + label eligibility",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:28",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "labelEligible = SystemCallLogMapper.isEligibleLabelNumber(remoteNumber); hidden in selection mode",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:306",
+      "stringRef": "app/src/main/res/values/strings.xml:366 (caller_label_add_title), app/src/main/res/values/strings.xml:367 (caller_label_edit_title)"
+    },
+    {
+      "id": "recents_row_info_button",
+      "parent": "recents_row",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "contact_action_add",
+        "contentDescriptionText": "Add to contacts"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onOpenDetails(rec): open ContactCardSheet/details for the record (sheet file outside this slice)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:320",
+      "dataSource": "UnifiedCallRecord",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:15",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "hidden in selection mode",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:320",
+      "stringRef": "app/src/main/res/values/strings.xml:326 (contact_action_add)"
+    },
+    {
+      "id": "recents_row_favorite_button",
+      "parent": "recents_row",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "add_to_favorites",
+        "contentDescriptionText": "Add to favorites"
+      },
+      "states": [
+        "shown only in regular layout",
+        "hidden in compact layout (reachable via Info -> ContactCardSheet Favorite)"
+      ],
+      "actions": [
+        "tap -> onAddFavorite(rec): upsert favorite by canonical number"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:331",
+      "dataSource": "UnifiedCallRecord",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:15",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "!compact (maxWidth >= 340dp and fontScale < 1.2) and not in selection mode",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:331",
+      "stringRef": "app/src/main/res/values/strings.xml:40 (add_to_favorites)"
+    },
+    {
+      "id": "recents_row_call_button",
+      "parent": "recents_row",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "call",
+        "contentDescriptionText": "Call"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onCall(rec): place call to the record"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:339",
+      "dataSource": "UnifiedCallRecord",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:15",
+      "enginePaths": {
+        "baresip": "shared UI; dials through the active engine",
+        "linphone": "shared UI; dials through the active engine",
+        "parity": "identical"
+      },
+      "conditions": "hidden in selection mode; primary tint",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:339",
+      "stringRef": "app/src/main/res/values/strings.xml:41 (call)"
+    },
+    {
+      "id": "caller_label_dialog",
+      "parent": "recents_row",
+      "kind": "dialog",
+      "role": "dialog",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "add mode: record has no personal label",
+        "edit mode: record has a personal label"
+      ],
+      "actions": [
+        "dismiss (back/scrim) -> close without saving"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:493",
+      "dataSource": "UnifiedCallRecord.personalLabel",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:28",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "showLabelDialog && labelEligible (opened from recents_row_label_button)",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:484"
+    },
+    {
+      "id": "caller_label_dialog_title",
+      "parent": "caller_label_dialog",
+      "kind": "text",
+      "role": "heading",
+      "label": {
+        "text": "Add label | Edit label",
+        "stringResource": "caller_label_add_title | caller_label_edit_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null,
+        "titleAddResource": "R.string.caller_label_add_title",
+        "titleEditResource": "R.string.caller_label_edit_title"
+      },
+      "states": [
+        "add mode: Add label (app/src/main/res/values/strings.xml:366)",
+        "edit mode: Edit label (app/src/main/res/values/strings.xml:367)"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:496",
+      "dataSource": "hasLabel = !record.personalLabel.isNullOrBlank()",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:28",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (caller_label_dialog) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:496",
+      "stringRef": "app/src/main/res/values/strings.xml:366 (caller_label_add_title), app/src/main/res/values/strings.xml:367 (caller_label_edit_title)"
+    },
+    {
+      "id": "caller_label_dialog_input",
+      "parent": "caller_label_dialog",
+      "kind": "text_field",
+      "role": "text_field",
+      "label": {
+        "text": "Personal label",
+        "stringResource": "caller_label_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "prefilled with record.personalLabel.orEmpty()",
+        "empty",
+        "non-empty (enables Save)"
+      ],
+      "actions": [
+        "type text -> updates local label state"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:503",
+      "dataSource": "UnifiedCallRecord.personalLabel",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:28",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "singleLine",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:503",
+      "stringRef": "app/src/main/res/values/strings.xml:368 (caller_label_hint)"
+    },
+    {
+      "id": "caller_label_dialog_save_button",
+      "parent": "caller_label_dialog",
+      "kind": "button",
+      "role": "button",
+      "label": {
+        "text": "Save",
+        "stringResource": "save",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled when label.isNotBlank()",
+        "disabled when blank"
+      ],
+      "actions": [
+        "tap -> onSetLabel(record, label.trim()) and close"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:512",
+      "dataSource": "local label field",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/UnifiedCallLogRepository.kt:302",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (caller_label_dialog) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:512",
+      "stringRef": "app/src/main/res/values/strings.xml:52 (save)"
+    },
+    {
+      "id": "caller_label_dialog_remove_button",
+      "parent": "caller_label_dialog",
+      "kind": "button",
+      "role": "button",
+      "label": {
+        "text": "Remove label",
+        "stringResource": "caller_label_remove",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible only when the record already has a label"
+      ],
+      "actions": [
+        "tap -> onClearLabel(record) and close"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:522",
+      "dataSource": "UnifiedCallRecord.personalLabel",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/CallRecords.kt:28",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "hasLabel (!record.personalLabel.isNullOrBlank())",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:522",
+      "stringRef": "app/src/main/res/values/strings.xml:369 (caller_label_remove)"
+    },
+    {
+      "id": "caller_label_dialog_cancel_button",
+      "parent": "caller_label_dialog",
+      "kind": "button",
+      "role": "button",
+      "label": {
+        "text": "Cancel",
+        "stringResource": "cancel",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> dismiss without saving"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:526",
+      "dataSource": "none",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:526",
+      "enginePaths": {
+        "baresip": "shared UI (engine-agnostic)",
+        "linphone": "shared UI (engine-agnostic)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (caller_label_dialog) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/RecentsTab.kt:526",
+      "stringRef": "app/src/main/res/values/strings.xml:50 (cancel)"
+    },
+    {
+      "id": "favorites_speed_dial_title",
+      "parent": "favorites_tab",
+      "kind": "text",
+      "role": "heading",
+      "label": {
+        "text": "Speed dial",
+        "stringResource": "speed_dial",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:67",
+      "dataSource": "none (static)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:67",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (favorites_tab) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:67",
+      "stringRef": "app/src/main/res/values/strings.xml:34 (speed_dial)"
+    },
+    {
+      "id": "favorites_add_button",
+      "parent": "favorites_tab",
+      "kind": "button",
+      "role": "text_button",
+      "label": {
+        "text": "Add",
+        "stringResource": "add",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onAddClick: open add-favorite dialog (hosted in MainActivity, outside this slice)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:73",
+      "dataSource": "none",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:73",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "Add icon has contentDescription null; text labels the button",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:73",
+      "stringRef": "app/src/main/res/values/strings.xml:35 (add)"
+    },
+    {
+      "id": "favorites_empty_state",
+      "parent": "favorites_tab",
+      "kind": "empty_state",
+      "role": "status",
+      "label": {
+        "text": "Add frequent numbers or PBX extensions\nfor one-tap calling",
+        "stringResource": "favorites_empty",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "shown when favorites.isEmpty()"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:82",
+      "dataSource": "filteredFavorites (empty)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:582",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "centered, 32dp padding, center text alignment",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:82",
+      "stringRef": "app/src/main/res/values/strings.xml:37 (favorites_empty)"
+    },
+    {
+      "id": "favorites_grid",
+      "parent": "favorites_tab",
+      "kind": "grid",
+      "role": "list",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "shown when favorites is non-empty",
+        "adaptive columns, min 112dp",
+        "content padding 16dp sides, 8dp top, 88dp bottom"
+      ],
+      "actions": [
+        "scroll",
+        "tap card -> favorites_card behavior"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:91",
+      "dataSource": "filteredFavorites",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/MainActivity.kt:582",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (favorites_tab) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:91"
+    },
+    {
+      "id": "favorites_card",
+      "parent": "favorites_grid",
+      "kind": "card",
+      "role": "button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "avatar fallback '?' when name has no letter/digit"
+      ],
+      "actions": [
+        "tap -> onCall(fav): place call using pinned line if set"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:124",
+      "dataSource": "FavoriteContact item of filteredFavorites",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/FavoriteContact.kt:3",
+      "enginePaths": {
+        "baresip": "not engine-specific; dials through the active engine",
+        "linphone": "not engine-specific; dials through the active engine",
+        "parity": "identical"
+      },
+      "conditions": "grid item key = favorite id",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:124"
+    },
+    {
+      "id": "favorites_card_edit_button",
+      "parent": "favorites_card",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "edit_favorite_title",
+        "contentDescriptionText": "Edit favorite"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onEdit(fav): open edit-favorite dialog (hosted in MainActivity, outside this slice)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:135",
+      "dataSource": "FavoriteContact",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/FavoriteContact.kt:3",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "overlaid top-start, 30dp",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:135",
+      "stringRef": "app/src/main/res/values/strings.xml:327 (edit_favorite_title)"
+    },
+    {
+      "id": "favorites_card_remove_button",
+      "parent": "favorites_card",
+      "kind": "button",
+      "role": "icon_button",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "remove",
+        "contentDescriptionText": "Remove"
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap -> onRemove(fav.id): delete favorite row from local DB (no confirmation in this file)"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:148",
+      "dataSource": "FavoriteContact.id",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/FavoriteContact.kt:3",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "overlaid top-end, 30dp",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:148",
+      "stringRef": "app/src/main/res/values/strings.xml:36 (remove)"
+    },
+    {
+      "id": "favorites_card_avatar",
+      "parent": "favorites_card",
+      "kind": "avatar",
+      "role": "decoration",
+      "label": {
+        "text": "{first letter of name, uppercase} or ?",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "letter when name has a character",
+        "? fallback otherwise"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:167",
+      "dataSource": "FavoriteContact.name.firstOrNull()",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/FavoriteContact.kt:3",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (favorites_card) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:167"
+    },
+    {
+      "id": "favorites_card_name",
+      "parent": "favorites_card",
+      "kind": "text",
+      "role": "text",
+      "label": {
+        "text": "{fav.name}",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "max 1 line with ellipsis"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:181",
+      "dataSource": "FavoriteContact.name",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/FavoriteContact.kt:3",
+      "enginePaths": {
+        "baresip": "not engine-specific (local favorites DB)",
+        "linphone": "not engine-specific (local favorites DB)",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (favorites_card) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:181"
+    },
+    {
+      "id": "favorites_card_number",
+      "parent": "favorites_card",
+      "kind": "text",
+      "role": "text",
+      "label": {
+        "text": "{pinnedLineLabel ?: fav.number}",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "pinned line label when the pinned line resolves",
+        "raw number otherwise (LTR direction)",
+        "max 1 line with ellipsis"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:188",
+      "dataSource": "AvailableLinesSnapshot.labelFor(fav.pinnedLineId) ?: fav.number",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/LineDescriptors.kt:39",
+      "enginePaths": {
+        "baresip": "not engine-specific; pinned line may be a SIM or SIP line",
+        "linphone": "not engine-specific; pinned line may be a SIM or SIP line",
+        "parity": "identical"
+      },
+      "conditions": "visible when parent (favorites_card) is shown; see sourceRef context",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/FavoritesTab.kt:189"
+    }
+  ]
+}

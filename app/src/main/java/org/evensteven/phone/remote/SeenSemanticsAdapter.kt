@@ -24,7 +24,8 @@ import org.evensteven.remotecontrol.SeenNode
  * Production capture (live `state.get` over the API transport) lands
  * with slice B; exercised today by instrumentation tests.
  */
-fun SemanticsNode.toSeenNode(): SeenNode = toSeenNode(parentRef = "", index = 0)
+fun SemanticsNode.toSeenNode(windowRef: String = ""): SeenNode =
+    toSeenNode(parentRef = windowRef, index = 0)
 
 private fun SemanticsNode.toSeenNode(parentRef: String, index: Int): SeenNode {
     val config = this.config

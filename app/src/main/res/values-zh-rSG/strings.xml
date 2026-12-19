@@ -477,4 +477,11 @@
     <string name="account_caller_id_provider_note">主叫号码由运营商设置。许多运营商会显示其自有CNAM查询结果，而不是发送的名称。</string>
     <string name="account_caller_id_name_error">最多15个字符，不要使用引号或控制字符。</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">通过 %1$s 控制</string>
+    <string name="remote_control_banner_tap_to_end">点按结束会话</string>
+    <string name="remote_control_banner_cd">远程控制已激活。点按以结束会话。</string>
+    <string name="remote_control_settings_title">远程控制 (#489)</string>
+    <string name="remote_control_settings_subtitle">开启后，已配对的控制器可以读取并操作此应用。会话在空闲 5 分钟后超时。关闭将结束任何活动会话。</string>
+    <string name="remote_control_paired_keys">已配对的控制器密钥: %1$d</string>
 </resources>

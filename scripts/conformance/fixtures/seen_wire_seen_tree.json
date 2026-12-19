@@ -1,0 +1,46 @@
+{
+  "v": 1,
+  "revision": "fixture-r1",
+  "screen": "dialer",
+  "dialogStack": [],
+  "nodes": [
+    {
+      "ref": "root[0]",
+      "role": "Root"
+    },
+    {
+      "ref": "dialpad_number_textfield",
+      "role": "TextField"
+    },
+    {
+      "ref": "dialpad_key_1",
+      "role": "Button"
+    },
+    {
+      "ref": "button[3]",
+      "role": "Button"
+    },
+    {
+      "ref": "container[1]",
+      "role": "Container"
+    },
+    {
+      "ref": "dialpad_key_9",
+      "role": "Button"
+    },
+    {
+      "ref": "dialpad_key_9",
+      "role": "Button"
+    },
+    {
+      "ref": "dialpad_backspace",
+      "role": "Button"
+    },
+    {
+      "ref": "totally_unknown_tag",
+      "role": "Button"
+    }
+  ],
+  "call": {},
+  "accounts": []
+}

@@ -477,4 +477,11 @@
     <string name="account_caller_id_provider_note">主叫號碼由營運商設定。許多營運商會顯示其自有CNAM查詢結果，而不是傳送的名稱。</string>
     <string name="account_caller_id_name_error">最多15個字元，不要使用引號或控制字元。</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">透過 %1$s 控制</string>
+    <string name="remote_control_banner_tap_to_end">輕按結束工作階段</string>
+    <string name="remote_control_banner_cd">遠端控制已啟用。輕按以結束工作階段。</string>
+    <string name="remote_control_settings_title">遠端控制 (#489)</string>
+    <string name="remote_control_settings_subtitle">開啟後，已配對的控制器可以讀取並操作此應用程式。工作階段在閒置 5 分鐘後逾時。關閉將結束任何作用中的工作階段。</string>
+    <string name="remote_control_paired_keys">已配對的控制器金鑰: %1$d</string>
 </resources>

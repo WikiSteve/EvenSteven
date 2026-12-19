@@ -110,6 +110,15 @@ class SocksTurnRelayControllerTest {
         override fun rebindRelays() = Unit
         override fun stop() = Unit
         override fun logout() = Unit
+
+        // #489 W5 relay surface (not exercised by SOCKS tests).
+        override fun ensureRemoteControlRelay(
+            localPort: Long,
+            tailnetPort: Long,
+            requiredTag: String,
+        ): Long = -1L
+
+        override fun stopRemoteControlRelay() = Unit
     }
 
     @Test

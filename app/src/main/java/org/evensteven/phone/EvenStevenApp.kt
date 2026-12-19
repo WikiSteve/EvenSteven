@@ -47,7 +47,11 @@ import org.evensteven.phone.service.NothingGlyphManager
 import org.evensteven.phone.service.SipForegroundService
 import org.evensteven.phone.service.UnifiedCallCoordinator
 import org.evensteven.phone.telecom.CellularCallManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.util.ServiceLoader
 import org.evensteven.feature.FeatureManager
 import org.evensteven.feature.FeatureReadModel
@@ -90,6 +94,14 @@ class EvenStevenApp : Application() {
     lateinit var screeningCoordinator: ScreeningCoordinator
         private set
     lateinit var featureManager: FeatureManager
+        private set
+
+    /** #489 W4: remote-control session lifecycle (indicator/idle/kill). */
+    lateinit var remoteControlSessionManager: org.evensteven.phone.remote.RemoteControlSessionManager
+        private set
+
+    /** #489 W4: paired Ed25519 controller keys (adb-provisioned in debug). */
+    lateinit var remoteControlKeyStore: org.evensteven.phone.remote.RemoteControlKeyStore
         private set
 
     /** Latest committed feature read model (issue #13 activation wiring). */
@@ -298,6 +310,45 @@ class EvenStevenApp : Application() {
         super.onCreate()
         instance = this
         settingsRepository = SettingsRepository(this)
+        // #489 W4: session manager + pairing store. Transport (W1/W5) sets
+        // remoteControlSessionManager.onStopRequested and drives
+        // onSessionOpened/onRequestObserved; nothing listens until then.
+        remoteControlSessionManager =
+            org.evensteven.phone.remote.RemoteControlSessionManager()
+        // #489 W6: banner tap / kill switch / idle timeout close the W1
+        // listener (contract: tapping the indicator ends the session).
+        remoteControlSessionManager.onStopRequested = {
+            org.evensteven.phone.remote.RemoteControlIntegration.stopServer()
+        }
+        // #489 W6 (emulator finding): SipForegroundService normally only
+        // starts when SIP accounts exist, but the remote-control server
+        // lives in it. With the settings marker present (remote enabled),
+        // start the service explicitly so the listener comes up. The
+        // service's own keep-alive predicate honors the same marker.
+        runCatching {
+            if (org.evensteven.phone.remote.RemoteControlKeyLoader.isEnabled(filesDir)) {
+                org.evensteven.phone.service.SipForegroundService.start(this)
+            }
+        }
+        // #489 W2/W4 seam: seen snapshots stamp remoteControlActive from
+        // RemoteControlRegistry.sessionActive; keep it synced to the
+        // session manager (banner-visible == session active).
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            remoteControlSessionManager.state.collect { rc ->
+                org.evensteven.phone.remote.RemoteControlRegistry.sessionActive =
+                    rc.indicatorRequired && rc.activeSessionCount > 0
+            }
+        }
+        remoteControlKeyStore = org.evensteven.phone.remote.RemoteControlKeyStore(
+            java.io.File(
+                java.io.File(filesDir, org.evensteven.phone.remote.RemoteControlKeyStore.DIR_NAME),
+                org.evensteven.phone.remote.RemoteControlKeyStore.JSON_FILE_NAME
+            ),
+            java.io.File(
+                java.io.File(filesDir, org.evensteven.phone.remote.RemoteControlKeyStore.DIR_NAME),
+                org.evensteven.phone.remote.RemoteControlKeyStore.TXT_FILE_NAME
+            )
+        )
         screeningCoordinator = ScreeningCoordinator(
             snapshots = ScreeningRoleSnapshotSource(this),
             configProvider = { settingsRepository.current.screeningConfig },

@@ -495,4 +495,11 @@
     <string name="account_caller_id_provider_note">Нумар ідэнтыфікатара выкліку задае аператар. Многія аператары паказваюць уласны пошук CNAM замест адпраўленага імя.</string>
     <string name="account_caller_id_name_error">Да 15 сімвалаў, без двукоссяў і кіруючых сімвалаў.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">Controlled via %1$s</string>
+    <string name="remote_control_banner_tap_to_end">Tap to end session</string>
+    <string name="remote_control_banner_cd">Remote control is active. Tap to end the session.</string>
+    <string name="remote_control_settings_title">Remote control (#489)</string>
+    <string name="remote_control_settings_subtitle">When on, a paired controller can read and drive this app. Sessions time out after 5 minutes idle. Turning this off ends any active session.</string>
+    <string name="remote_control_paired_keys">Paired controller keys: %1$d</string>
 </resources>

@@ -77,16 +77,64 @@ data class SeenCallState(
     val muted: Boolean = false,
     val speaker: Boolean = false,
     val held: Boolean = false,
+    /** Requested/playback audio route name (e.g. "EARPIECE"), #489 W2. */
+    val audioRoute: String? = null,
+    /** Engine-confirmed playback route; null when unknown (never inferred). */
+    val confirmedAudioRoute: String? = null,
+    /** Offered playback routes (route names, stable order from the source set's iteration). */
+    val availableRoutes: List<String> = emptyList(),
+    /** Display label of the line the primary call is on. */
+    val lineLabel: String? = null,
+    val isVideo: Boolean = false,
+    /** DTMF may be sent (primary phase ACTIVE) — gates incall_dtmf_key_* taps. */
+    val canSendDtmf: Boolean = false,
+    /** Secondary call phase name when a second call exists, else null. */
+    val secondaryState: String? = null,
 )
 
 /**
  * One SIP account line as summarized for the remote controller.
+ * W2 extension: [enabled], registration [detail] and the per-account
+ * path-profile fields (signaling proxy / media relay / embedded
+ * Tailscale) so `seen` explains registration state and path without the
+ * client needing settings access. Never carries passwords.
  */
 data class SeenAccountSummary(
     val id: String,
     val label: String,
     val registrationState: String,
     val transport: String? = null,
+    val enabled: Boolean = true,
+    val detail: String? = null,
+    val signalingProxyType: String? = null,
+    val mediaRelayPolicy: String? = null,
+    val useEmbeddedTailscale: Boolean = false,
+)
+
+/**
+ * One dialable line (SIM or SIP) for the remote controller (#489 W2).
+ * [kind] is "sim" or "sip"; [id] is the stable line key string
+ * (CallLineId encoding); [registrationState] is set for SIP lines only.
+ */
+data class SeenLineSummary(
+    val kind: String,
+    val id: String,
+    val label: String,
+    val selected: Boolean = false,
+    val registrationState: String? = null,
+    val phoneNumber: String? = null,
+)
+
+/**
+ * Global network path profile for the snapshot (#489 W2): embedded
+ * Tailscale enablement + live state, and the emergency-via-SIM routing
+ * flag. Per-account SOCKS/TURN/relay detail lives on
+ * [SeenAccountSummary]; this profile deliberately does not duplicate it.
+ */
+data class SeenPathProfile(
+    val embeddedTailscaleEnabled: Boolean,
+    val embeddedTailscaleState: String? = null,
+    val forceEmergencyViaSim: Boolean = true,
 )
 
 /**
@@ -100,7 +148,10 @@ data class SeenAccountSummary(
  * searched and yields null.
  */
 data class SeenScreenSnapshot(
-    val schemaVersion: Int = 1,
+    // Schema v2 (#489 W2): lines/selectedLine/pathProfile/sipEngineChoice
+    // appended after `root`; callState/accounts gained trailing fields.
+    // All additions are appended with defaults so v1 constructors compile.
+    val schemaVersion: Int = 2,
     val capturedAtMs: Long,
     val activityName: String,
     val activeTab: String? = null,
@@ -109,6 +160,14 @@ data class SeenScreenSnapshot(
     val callState: SeenCallState? = null,
     val accounts: List<SeenAccountSummary> = emptyList(),
     val root: SeenNode,
+    /** All dialable lines (SIM + SIP) with selection + registration (#489 W2). */
+    val lines: List<SeenLineSummary> = emptyList(),
+    /** Stable key of the user-selected line, or null when none chosen. */
+    val selectedLineId: String? = null,
+    /** Global path profile (embedded Tailscale + routing flags). */
+    val pathProfile: SeenPathProfile? = null,
+    /** Raw stored SIP engine choice (verbatim, unknown values preserved). */
+    val sipEngineChoice: String? = null,
 ) {
 
     /**
@@ -174,13 +233,15 @@ data class SeenScreenSnapshot(
  * lowercase `\u00xx`. All other code points — including non-ASCII text
  * and DEL (0x7F), which RFC 8259 permits unescaped — pass through raw so
  * UTF-8 content stays human-diffable. Surrogate pairs pass through as a
- * unit; inputs are assumed to be well-formed Kotlin strings as produced
- * by Android semantics text.
+ * unit; lone surrogates are escaped as `\uXXXX` so the output stays
+ * well-formed UTF-8 on the wire (same rule as the audit ring buffer).
  */
 internal fun escapeJsonString(value: String): String {
     val out = StringBuilder(value.length + 2)
     out.append('"')
-    for (c in value) {
+    var index = 0
+    while (index < value.length) {
+        val c = value[index]
         when {
             c == '"' -> out.append("\\\"")
             c == '\\' -> out.append("\\\\")
@@ -195,14 +256,31 @@ internal fun escapeJsonString(value: String): String {
                 out.append(JSON_HEX_DIGITS[(c.code shr 4) and 0xF])
                 out.append(JSON_HEX_DIGITS[c.code and 0xF])
             }
+            c.isHighSurrogate() && (index + 1 >= value.length || !value[index + 1].isLowSurrogate()) -> {
+                // Lone high surrogate: escape so UTF-8 wire encoding stays valid.
+                out.append("\\u")
+                appendHex4(out, c.code)
+            }
+            c.isLowSurrogate() && (index == 0 || !value[index - 1].isHighSurrogate()) -> {
+                out.append("\\u")
+                appendHex4(out, c.code)
+            }
             else -> out.append(c)
         }
+        index++
     }
     out.append('"')
     return out.toString()
 }
 
 private const val JSON_HEX_DIGITS = "0123456789abcdef"
+
+private fun appendHex4(out: StringBuilder, code: Int) {
+    out.append(JSON_HEX_DIGITS[(code shr 12) and 0xF])
+    out.append(JSON_HEX_DIGITS[(code shr 8) and 0xF])
+    out.append(JSON_HEX_DIGITS[(code shr 4) and 0xF])
+    out.append(JSON_HEX_DIGITS[code and 0xF])
+}
 
 /**
  * Streaming writer for [SeenScreenSnapshot.toCanonicalJson]. Members of
@@ -227,6 +305,11 @@ private class SeenScreenCanonicalJson(private val snapshot: SeenScreenSnapshot) 
             (snapshot.callState?.let { callState(it) } ?: "null")
         members += "\"accounts\":" + accountArray(snapshot.accounts)
         members += "\"root\":" + node(snapshot.root, depth = 0)
+        members += "\"lines\":" + lineArray(snapshot.lines)
+        members += "\"selectedLineId\":" + nullableString(snapshot.selectedLineId)
+        members += "\"pathProfile\":" +
+            (snapshot.pathProfile?.let { pathProfile(it) } ?: "null")
+        members += "\"sipEngineChoice\":" + nullableString(snapshot.sipEngineChoice)
         return members.joinToString(separator = ",", prefix = "{", postfix = "}")
     }
 
@@ -278,7 +361,7 @@ private class SeenScreenCanonicalJson(private val snapshot: SeenScreenSnapshot) 
     }
 
     private fun callState(value: SeenCallState): String {
-        val members = ArrayList<String>(7)
+        val members = ArrayList<String>(14)
         members += "\"activeCallCount\":" + value.activeCallCount
         members += "\"state\":" + escapeJsonString(value.state)
         members += "\"transport\":" + nullableString(value.transport)
@@ -286,19 +369,58 @@ private class SeenScreenCanonicalJson(private val snapshot: SeenScreenSnapshot) 
         members += "\"muted\":" + value.muted
         members += "\"speaker\":" + value.speaker
         members += "\"held\":" + value.held
+        members += "\"audioRoute\":" + nullableString(value.audioRoute)
+        members += "\"confirmedAudioRoute\":" +
+            nullableString(value.confirmedAudioRoute)
+        members += "\"availableRoutes\":" + stringArray(value.availableRoutes)
+        members += "\"lineLabel\":" + nullableString(value.lineLabel)
+        members += "\"isVideo\":" + value.isVideo
+        members += "\"canSendDtmf\":" + value.canSendDtmf
+        members += "\"secondaryState\":" + nullableString(value.secondaryState)
         return members.joinToString(separator = ",", prefix = "{", postfix = "}")
     }
 
     private fun accountArray(values: List<SeenAccountSummary>): String =
         values.joinToString(separator = ",", prefix = "[", postfix = "]") { account ->
-            val members = ArrayList<String>(4)
+            val members = ArrayList<String>(9)
             members += "\"id\":" + escapeJsonString(account.id)
             members += "\"label\":" + escapeJsonString(account.label)
             members += "\"registrationState\":" +
                 escapeJsonString(account.registrationState)
             members += "\"transport\":" + nullableString(account.transport)
+            members += "\"enabled\":" + account.enabled
+            members += "\"detail\":" + nullableString(account.detail)
+            members += "\"signalingProxyType\":" +
+                nullableString(account.signalingProxyType)
+            members += "\"mediaRelayPolicy\":" +
+                nullableString(account.mediaRelayPolicy)
+            members += "\"useEmbeddedTailscale\":" +
+                account.useEmbeddedTailscale
             members.joinToString(separator = ",", prefix = "{", postfix = "}")
         }
+
+    private fun lineArray(values: List<SeenLineSummary>): String =
+        values.joinToString(separator = ",", prefix = "[", postfix = "]") { line ->
+            val members = ArrayList<String>(6)
+            members += "\"kind\":" + escapeJsonString(line.kind)
+            members += "\"id\":" + escapeJsonString(line.id)
+            members += "\"label\":" + escapeJsonString(line.label)
+            members += "\"selected\":" + line.selected
+            members += "\"registrationState\":" +
+                nullableString(line.registrationState)
+            members += "\"phoneNumber\":" + nullableString(line.phoneNumber)
+            members.joinToString(separator = ",", prefix = "{", postfix = "}")
+        }
+
+    private fun pathProfile(value: SeenPathProfile): String {
+        val members = ArrayList<String>(3)
+        members += "\"embeddedTailscaleEnabled\":" +
+            value.embeddedTailscaleEnabled
+        members += "\"embeddedTailscaleState\":" +
+            nullableString(value.embeddedTailscaleState)
+        members += "\"forceEmergencyViaSim\":" + value.forceEmergencyViaSim
+        return members.joinToString(separator = ",", prefix = "{", postfix = "}")
+    }
 
     private fun stringArray(values: List<String>): String =
         values.joinToString(separator = ",", prefix = "[", postfix = "]") {

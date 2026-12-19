@@ -507,4 +507,11 @@
     <string name="account_caller_id_provider_note">رقم معرف المتصل يحدده المشغل. كثير من المشغلين يعرضون بحث CNAM الخاص بهم بدلاً من الاسم المرسل.</string>
     <string name="account_caller_id_name_error">استخدم 15 حرفًا كحد أقصى، دون علامات اقتباس أو أحرف تحكم.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">التحكم عبر %1$s</string>
+    <string name="remote_control_banner_tap_to_end">انقر لإنهاء الجلسة</string>
+    <string name="remote_control_banner_cd">التحكم عن بُعد نشط. انقر لإنهاء الجلسة.</string>
+    <string name="remote_control_settings_title">التحكم عن بُعد (#489)</string>
+    <string name="remote_control_settings_subtitle">عند التشغيل، يمكن لوحدة تحكم مقترنة قراءة هذا التطبيق والتحكم فيه. تنتهي الجلسات بعد 5 دقائق من الخمول. يؤدي إيقافه إلى إنهاء أي جلسة نشطة.</string>
+    <string name="remote_control_paired_keys">مفاتيح وحدة التحكم المقترنة: %1$d</string>
 </resources>

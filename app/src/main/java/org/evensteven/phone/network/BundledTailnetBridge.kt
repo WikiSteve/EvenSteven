@@ -26,6 +26,9 @@ internal class BundledTailnetBridge : TailnetBridge {
     override fun updateInterfaces(json: String) { Tsbridge.updateInterfaces(json) }
     override fun ensureSipRelay(host: String, port: Long, transport: String, caCertPath: String): Long =
         Tsbridge.ensureSipRelay(host, port, transport, caCertPath)
+    override fun ensureRemoteControlRelay(localPort: Long, tailnetPort: Long, requiredTag: String): Long =
+        Tsbridge.ensureRemoteControlRelay(localPort, tailnetPort, requiredTag)
+    override fun stopRemoteControlRelay() { Tsbridge.stopRemoteControlRelay() }
     override fun ensureSocksSipRelay(
         proxyHost: String, proxyPort: Long, proxyUser: String, proxyPass: String, proxyTls: Boolean,
         host: String, port: Long, caCertPath: String

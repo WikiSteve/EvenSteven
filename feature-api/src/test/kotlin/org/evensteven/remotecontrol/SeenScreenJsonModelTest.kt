@@ -174,6 +174,95 @@ class SeenScreenJsonModelTest {
     }
 
     @Test
+    fun w2ExtensionFieldsSerializeLinesPathCallAudioAndAccountPath() {
+        // #489 W2: schema v2 carries lines+selection, path profile, audio
+        // route / DTMF capability, and per-account path fields.
+        val snap = SeenScreenSnapshot(
+            capturedAtMs = 7L,
+            activityName = "MainActivity",
+            activeTab = "dialer",
+            remoteControlActive = true,
+            callState = SeenCallState(
+                activeCallCount = 1,
+                state = "ACTIVE",
+                transport = "SIP",
+                peerLabel = "600",
+                muted = false,
+                speaker = true,
+                held = false,
+                audioRoute = "SPEAKER",
+                confirmedAudioRoute = "SPEAKER",
+                availableRoutes = listOf("EARPIECE", "SPEAKER"),
+                lineLabel = "Work",
+                isVideo = false,
+                canSendDtmf = true,
+                secondaryState = null,
+            ),
+            accounts = listOf(
+                SeenAccountSummary(
+                    id = "acc-1",
+                    label = "Work",
+                    registrationState = "REGISTERED",
+                    transport = "TLS",
+                    enabled = true,
+                    detail = "ok",
+                    signalingProxyType = "SOCKS5",
+                    mediaRelayPolicy = "RELAY_ONLY",
+                    useEmbeddedTailscale = true,
+                ),
+            ),
+            root = SeenNode(nodeId = "r"),
+            lines = listOf(
+                SeenLineSummary(
+                    kind = "sim",
+                    id = "sim:0",
+                    label = "SIM 1",
+                    selected = false,
+                ),
+                SeenLineSummary(
+                    kind = "sip",
+                    id = "sip:acc-1",
+                    label = "Work",
+                    selected = true,
+                    registrationState = "REGISTERED",
+                    phoneNumber = "600",
+                ),
+            ),
+            selectedLineId = "sip:acc-1",
+            pathProfile = SeenPathProfile(
+                embeddedTailscaleEnabled = true,
+                embeddedTailscaleState = "RUNNING",
+                forceEmergencyViaSim = true,
+            ),
+            sipEngineChoice = "linphone",
+        )
+        val json = snap.toCanonicalJson()
+        assertTrue(json.contains("\"schemaVersion\":2"))
+        assertTrue(json.contains("\"audioRoute\":\"SPEAKER\""))
+        assertTrue(json.contains("\"confirmedAudioRoute\":\"SPEAKER\""))
+        assertTrue(json.contains("\"availableRoutes\":[\"EARPIECE\",\"SPEAKER\"]"))
+        assertTrue(json.contains("\"canSendDtmf\":true"))
+        assertTrue(json.contains("\"signalingProxyType\":\"SOCKS5\""))
+        assertTrue(json.contains("\"mediaRelayPolicy\":\"RELAY_ONLY\""))
+        assertTrue(json.contains("\"useEmbeddedTailscale\":true"))
+        assertTrue(json.contains("\"kind\":\"sip\",\"id\":\"sip:acc-1\""))
+        assertTrue(json.contains("\"selectedLineId\":\"sip:acc-1\""))
+        assertTrue(json.contains("\"embeddedTailscaleState\":\"RUNNING\""))
+        assertTrue(json.contains("\"sipEngineChoice\":\"linphone\""))
+        // Password material must have nowhere to appear in the DTO.
+        assertFalse(json.contains("assword"))
+    }
+
+    @Test
+    fun escapeJsonStringEscapesLoneSurrogatesButPassesPairsRaw() {
+        // Lone surrogates become \uXXXX escapes so UTF-8 wire encoding
+        // stays valid; a well-formed pair (emoji) passes through raw.
+        assertEquals("\"\\ud800\"", escapeJsonString("\uD800"))
+        assertEquals("\"\\udc00x\"", escapeJsonString("\uDC00x"))
+        assertEquals("\"\uD83C\uDF9Bx\"", escapeJsonString("\uD83C\uDF9Bx"))
+    }
+
+    @Test
     fun boundsSerializeInDeclaredKeyOrder() {
         val snap = snapshotOf(
             SeenNode(
@@ -261,7 +350,8 @@ class SeenScreenJsonModelTest {
         val snapshotKeys = listOf(
             "\"schemaVersion\":", "\"capturedAtMs\":", "\"activityName\":",
             "\"activeTab\":", "\"openDialogs\":", "\"remoteControlActive\":",
-            "\"callState\":", "\"accounts\":", "\"root\":",
+            "\"callState\":", "\"accounts\":", "\"root\":", "\"lines\":",
+            "\"selectedLineId\":", "\"pathProfile\":", "\"sipEngineChoice\":",
         )
         val nodeKeys = listOf(
             "\"nodeId\":", "\"testTag\":", "\"role\":", "\"text\":",
@@ -270,9 +360,18 @@ class SeenScreenJsonModelTest {
             "\"children\":",
         )
         var cursor = -1
-        for (key in snapshotKeys + nodeKeys) {
+        for (key in snapshotKeys) {
             val at = json.indexOf(key, startIndex = cursor + 1)
             assertTrue("missing or out-of-order key $key", at > cursor)
+            cursor = at
+        }
+        // Node keys live inside the root object, which precedes the
+        // post-root snapshot keys — restart the cursor at "root".
+        cursor = json.indexOf("\"root\":")
+        assertTrue(cursor >= 0)
+        for (key in nodeKeys) {
+            val at = json.indexOf(key, startIndex = cursor + 1)
+            assertTrue("missing or out-of-order node key $key", at > cursor)
             cursor = at
         }
     }
@@ -367,9 +466,9 @@ class SeenScreenJsonModelTest {
 
     companion object {
         private const val GOLDEN_SAMPLE_JSON =
-            """{"schemaVersion":1,"capturedAtMs":1734567890123,"activityName":"org.evensteven.phone.MainActivity","activeTab":"recents","openDialogs":["PermissionDialog","DialpadSheet"],"remoteControlActive":true,"callState":{"activeCallCount":1,"state":"OFFERED","transport":"linphone","peerLabel":"Steve \"Boss\" ✓","muted":true,"speaker":false,"held":false},"accounts":[{"id":"sip-linphone","label":"Steve","registrationState":"REGISTERED","transport":"linphone"},{"id":"sip-baresip","label":"Work line","registrationState":"IDLE","transport":null}],"root":{"nodeId":"root","testTag":"screen_root","role":"Window","text":null,"contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":false,"checked":null,"selected":null,"bounds":null,"children":[{"nodeId":"dialpad-button","testTag":"dialpad","role":"Button","text":"Call\nBob","contentDescription":"Dial \"Bob\"","value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":true,"editable":false,"checked":null,"selected":null,"bounds":{"left":0,"top":10,"right":20,"bottom":30},"children":[]},{"nodeId":"mute-check","testTag":null,"role":"CheckBox","text":"mute\tkey\u0007","contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":true,"checked":false,"selected":null,"bounds":null,"children":[]}]}}"""
+            """{"schemaVersion":2,"capturedAtMs":1734567890123,"activityName":"org.evensteven.phone.MainActivity","activeTab":"recents","openDialogs":["PermissionDialog","DialpadSheet"],"remoteControlActive":true,"callState":{"activeCallCount":1,"state":"OFFERED","transport":"linphone","peerLabel":"Steve \"Boss\" ✓","muted":true,"speaker":false,"held":false,"audioRoute":null,"confirmedAudioRoute":null,"availableRoutes":[],"lineLabel":null,"isVideo":false,"canSendDtmf":false,"secondaryState":null},"accounts":[{"id":"sip-linphone","label":"Steve","registrationState":"REGISTERED","transport":"linphone","enabled":true,"detail":null,"signalingProxyType":null,"mediaRelayPolicy":null,"useEmbeddedTailscale":false},{"id":"sip-baresip","label":"Work line","registrationState":"IDLE","transport":null,"enabled":true,"detail":null,"signalingProxyType":null,"mediaRelayPolicy":null,"useEmbeddedTailscale":false}],"root":{"nodeId":"root","testTag":"screen_root","role":"Window","text":null,"contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":false,"checked":null,"selected":null,"bounds":null,"children":[{"nodeId":"dialpad-button","testTag":"dialpad","role":"Button","text":"Call\nBob","contentDescription":"Dial \"Bob\"","value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":true,"editable":false,"checked":null,"selected":null,"bounds":{"left":0,"top":10,"right":20,"bottom":30},"children":[]},{"nodeId":"mute-check","testTag":null,"role":"CheckBox","text":"mute\tkey\u0007","contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":true,"checked":false,"selected":null,"bounds":null,"children":[]}]},"lines":[],"selectedLineId":null,"pathProfile":null,"sipEngineChoice":null}"""
 
         private const val MINIMAL_SNAPSHOT_JSON =
-            """{"schemaVersion":1,"capturedAtMs":0,"activityName":"A","activeTab":null,"openDialogs":[],"remoteControlActive":false,"callState":null,"accounts":[],"root":{"nodeId":"r","testTag":null,"role":null,"text":null,"contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":false,"checked":null,"selected":null,"bounds":null,"children":[]}}"""
+            """{"schemaVersion":2,"capturedAtMs":0,"activityName":"A","activeTab":null,"openDialogs":[],"remoteControlActive":false,"callState":null,"accounts":[],"root":{"nodeId":"r","testTag":null,"role":null,"text":null,"contentDescription":null,"value":null,"stateDescription":null,"focused":false,"enabled":true,"clickable":false,"editable":false,"checked":null,"selected":null,"bounds":null,"children":[]},"lines":[],"selectedLineId":null,"pathProfile":null,"sipEngineChoice":null}"""
     }
 }

@@ -483,4 +483,11 @@
     <string name="account_caller_id_provider_note">Die Anrufernummer wird von deinem Anbieter festgelegt. Viele Anbieter zeigen ihre eigene CNAM-Abfrage statt des gesendeten Namens.</string>
     <string name="account_caller_id_name_error">Max. 15 Zeichen, keine Anführungszeichen oder Steuerzeichen.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">Gesteuert über %1$s</string>
+    <string name="remote_control_banner_tap_to_end">Tippen, um Sitzung zu beenden</string>
+    <string name="remote_control_banner_cd">Fernsteuerung ist aktiv. Tippen, um die Sitzung zu beenden.</string>
+    <string name="remote_control_settings_title">Fernsteuerung (#489)</string>
+    <string name="remote_control_settings_subtitle">Wenn aktiviert, kann ein gekoppelter Controller diese App lesen und steuern. Sitzungen enden nach 5 Minuten Inaktivität. Ausschalten beendet jede aktive Sitzung.</string>
+    <string name="remote_control_paired_keys">Gekoppelte Controller-Schlüssel: %1$d</string>
 </resources>

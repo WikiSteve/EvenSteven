@@ -502,4 +502,11 @@
     <string name="messages_mms_dismiss">Dismiss</string>
     <string name="messages_mms_access_unavailable">Message unavailable</string>
     <string name="messages_mms_empty_carrier_messages">No carrier messages</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">Controlled via %1$s</string>
+    <string name="remote_control_banner_tap_to_end">Tap to end session</string>
+    <string name="remote_control_banner_cd">Remote control is active. Tap to end the session.</string>
+    <string name="remote_control_settings_title">Remote control (#489)</string>
+    <string name="remote_control_settings_subtitle">When on, a paired controller can read and drive this app. Sessions time out after 5 minutes idle. Turning this off ends any active session.</string>
+    <string name="remote_control_paired_keys">Paired controller keys: %1$d</string>
 </resources>

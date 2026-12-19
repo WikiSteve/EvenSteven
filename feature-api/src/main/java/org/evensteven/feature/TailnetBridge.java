@@ -23,6 +23,17 @@ public interface TailnetBridge {
      */
     long ensureSipRelay(String host, long port, String transport, String caCertPath);
     /**
+     * Opens/reuses the #489 remote-control tailnet listener: tsnet-only
+     * TCP listener on {@code tailnetPort} proxying each accepted
+     * connection to 127.0.0.1:{@code localPort} (the Kotlin loopback
+     * transport, which enforces Ed25519). When {@code requiredTag} is
+     * non-empty, peers whose WhoIs tags lack it are refused in the
+     * bridge (fail-closed). Returns tailnetPort, or -1 when the tailnet
+     * is not RUNNING / the listen fails.
+     */
+    long ensureRemoteControlRelay(long localPort, long tailnetPort, String requiredTag);
+    void stopRemoteControlRelay();
+    /**
      * Opens/reuses a loopback SIP relay whose remote leg dials
      * host:port through an authenticated SOCKS5 proxy and then verified
      * TLS (#52 Slice A: SOCKS5+TURN is our network plugin below both

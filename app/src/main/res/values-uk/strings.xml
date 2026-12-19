@@ -495,4 +495,11 @@
     <string name="account_caller_id_provider_note">Номер ідентифікатора дзвінка задає оператор. Багато операторів показують власний пошук CNAM замість надісланого імені.</string>
     <string name="account_caller_id_name_error">До 15 символів, без лапок чи керувальних символів.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">Керування через %1$s</string>
+    <string name="remote_control_banner_tap_to_end">Торкніться, щоб завершити сеанс</string>
+    <string name="remote_control_banner_cd">Дистанційне керування активне. Торкніться, щоб завершити сеанс.</string>
+    <string name="remote_control_settings_title">Дистанційне керування (#489)</string>
+    <string name="remote_control_settings_subtitle">Коли увімкнено, сполучений контролер може читати та керувати цим застосунком. Сеанси завершуються після 5 хвилин бездіяльності. Вимкнення завершує будь-який активний сеанс.</string>
+    <string name="remote_control_paired_keys">Сполучені ключі контролера: %1$d</string>
 </resources>

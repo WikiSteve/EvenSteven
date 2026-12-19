@@ -483,4 +483,11 @@
     <string name="account_caller_id_provider_note">El número de identificación lo establece tu proveedor. Muchos operadores muestran su propia búsqueda CNAM en lugar del nombre enviado.</string>
     <string name="account_caller_id_name_error">Usa hasta 15 caracteres, sin comillas ni caracteres de control.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">Controlado vía %1$s</string>
+    <string name="remote_control_banner_tap_to_end">Toca para terminar la sesión</string>
+    <string name="remote_control_banner_cd">El control remoto está activo. Toca para terminar la sesión.</string>
+    <string name="remote_control_settings_title">Control remoto (#489)</string>
+    <string name="remote_control_settings_subtitle">Cuando está activado, un controlador emparejado puede leer y manejar esta app. Las sesiones vencen tras 5 minutos de inactividad. Desactivarlo termina cualquier sesión activa.</string>
+    <string name="remote_control_paired_keys">Claves de controlador emparejadas: %1$d</string>
 </resources>

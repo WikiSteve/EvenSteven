@@ -530,6 +530,31 @@ class EmbeddedTailscaleManager(
     }
 
     /**
+     * #489 W5: ensures the tsnet-only remote-control listener relaying
+     * tailnetPort -> 127.0.0.1:[localPort]. Returns the bound tailnet
+     * port, or null when the bridge is unavailable or the node is not
+     * RUNNING. The Kotlin loopback transport behind it still enforces
+     * Ed25519 on every request.
+     */
+    fun ensureRemoteControlRelay(localPort: Int, tailnetPort: Int, requiredTag: String): Int? {
+        if (!bridgeDelivered) return null
+        if (_status.value.state != EmbeddedTailscaleState.RUNNING) return null
+        if (localPort !in 1..65535 || tailnetPort !in 1024..65535) return null
+        val port = runCatching {
+            nativeBridge.ensureRemoteControlRelay(
+                localPort.toLong(), tailnetPort.toLong(), requiredTag
+            ).toInt()
+        }.getOrDefault(-1)
+        return port.takeIf { it > 0 }
+    }
+
+    /** Stops the #489 remote-control tailnet listener (idempotent). */
+    fun stopRemoteControlRelay() {
+        if (!bridgeDelivered) return
+        runCatching { nativeBridge.stopRemoteControlRelay() }
+    }
+
+    /**
      * Ensures a loopback SIP relay via the SOCKS5 plugin leg (#52 Slice A):
      * independent of tsnet state. Returns null when the bridge feature is
      * absent or invalid — callers must refuse fail-closed, never direct.

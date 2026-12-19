@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -246,14 +247,14 @@ internal fun FavoriteEditorDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.favorite_name_hint)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("favorite_name_field")
                 )
                 OutlinedTextField(
                     value = number,
                     onValueChange = { number = it },
                     label = { Text(stringResource(R.string.favorite_number_hint)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("favorite_number_field")
                 )
                 if (allLineOptions.size > 1) {
                     Text(
@@ -273,6 +274,7 @@ internal fun FavoriteEditorDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { pinnedLine = id }
+                                .testTag("favorite_line_option")
                         ) {
                             Text(
                                 text = label,
@@ -286,6 +288,7 @@ internal fun FavoriteEditorDialog(
         },
         confirmButton = {
             Button(
+                modifier = Modifier.testTag("favorite_save_button"),
                 enabled = number.isNotBlank(),
                 onClick = {
                     val cleanNum = number.trim()
@@ -296,7 +299,10 @@ internal fun FavoriteEditorDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                modifier = Modifier.testTag("favorite_cancel_button"),
+                onClick = onDismiss,
+            ) {
                 Text(stringResource(R.string.cancel))
             }
         }

@@ -40,6 +40,9 @@ jobs:
       - name: Test release and native alignment checks
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
+      - name: Network-free conformance tests (#489 tests 2/3)
+        run: cd scripts/conformance && python3 -m unittest -v
+
       - name: Check cellular base dependency guard
         run: python3 scripts/check_dep_guard.py .
 
@@ -72,6 +75,11 @@ jobs:
 
       - name: Check SIP TLS root bundle freshness (offline)
         run: python3 -I scripts/check_ca_bundle.py
+      - name: Check testTags on interactive elements (#489 slice A)
+        run: python3 scripts/check_testtags.py --root .
+
+      - name: Check UI catalog coverage (#489 slice A)
+        run: python3 scripts/build_ui_catalog.py --root . --check
 
       - name: Check release tag against the Android version
         if: startsWith(github.ref, 'refs/tags/')

@@ -1,0 +1,2155 @@
+{
+  "area": "settings-accounts-network",
+  "base": "fb3000b7",
+  "entries": [
+    {
+      "id": "sip_account_editor_dialog",
+      "parent": "settings_sheet",
+      "kind": "dialog",
+      "role": "Dialog",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.new_account_title|R.string.edit_account_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null,
+        "stringResourceCallerIdName": "R.string.account_caller_id_name",
+        "stringResourceCallerIdNameCounter": "R.string.account_caller_id_name_counter",
+        "stringResourceCallerIdNameError": "R.string.account_caller_id_name_error",
+        "stringResourceCallerIdNameHint": "R.string.account_caller_id_name_hint",
+        "stringResourceCallerIdProviderNote": "R.string.account_caller_id_provider_note"
+      },
+      "states": [
+        "new_account",
+        "edit_existing",
+        "policy_review"
+      ],
+      "actions": [
+        "dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:66",
+      "dataSource": "SipAccount",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:5",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Opened from the SIP section add (+) header or a SipAccountCard edit action; AlertDialog overlay. requiresPolicyReview=true forces transport/mediaEncryption to null and hides transport changes from preset apply.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:503"
+    },
+    {
+      "id": "sip_account_editor_title",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.new_account_title|R.string.edit_account_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "new_account_title",
+        "edit_account_title"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:128",
+      "dataSource": "existing parameter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:130",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "existing == null shows new_account_title; otherwise edit_account_title.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:130"
+    },
+    {
+      "id": "sip_account_editor_provider_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "read_only_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.provider_label",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "new_account_only",
+        "read_only",
+        "provider_selected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:141",
+      "dataSource": "ProviderPreset",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:47",
+      "enginePaths": {
+        "baresip": "shared UI; preset only sets defaults",
+        "linphone": "shared UI; preset only sets defaults",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Rendered only when existing == null (new account). Read-only value is the localized preset name (nameRes) or brandName plus regionTag; a transparent overlay Box opens the menu.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:139"
+    },
+    {
+      "id": "sip_account_editor_provider_menu",
+      "parent": "sip_account_editor_provider_field",
+      "kind": "dropdown_menu",
+      "role": "DropdownList",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "expanded",
+        "collapsed"
+      ],
+      "actions": [
+        "select_item",
+        "dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:160",
+      "dataSource": "ProviderPreset",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:47",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Expanded by tapping the field overlay; dismissed by outside tap or item selection.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:158"
+    },
+    {
+      "id": "sip_account_editor_provider_item",
+      "parent": "sip_account_editor_provider_menu",
+      "kind": "dropdown_menu_item",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.provider_local_name|R.string.provider_custom_name",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected",
+        "unselected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:188",
+      "dataSource": "ProviderPreset",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:47",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "One item per ProviderPreset.entries (17). LOCAL_PBX/CUSTOM use nameRes; others render brandName plus regionTag. Selection applies domain, port, transport (unless policy review), tailnet switch (TAILSCALE_PBX forces on, OR global enabled) and display name via applySipPreset.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:187"
+    },
+    {
+      "id": "sip_account_editor_display_name_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.account_name_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:197",
+      "dataSource": "SipAccount.displayName",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:7",
+      "enginePaths": {
+        "baresip": "dropped: toNative carries no display-name field (named by SignalingRoute.droppedOrClampedFields)",
+        "linphone": "applied via identity.setDisplayName (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:798)",
+        "parity": "linphone-only"
+      },
+      "conditions": "Optional label. Saved trimmed; blank is replaced by the trimmed domain via effectiveSipDisplayName. effectiveLabel falls back displayName -> domain -> cleanUser.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:243"
+    },
+    {
+      "id": "sip_account_editor_username_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.username_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:204",
+      "dataSource": "SipAccount.username",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:8",
+      "enginePaths": {
+        "baresip": "consumed as account user",
+        "linphone": "consumed as identity user",
+        "parity": "identical"
+      },
+      "conditions": "Trimmed on save; non-blank required for Save (isValidSipAccountForm). cleanUser = trim().substringBefore('@').",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:247"
+    },
+    {
+      "id": "sip_account_editor_password_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "password_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.password_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "masked",
+        "revealed",
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:211",
+      "dataSource": "SipAccount.password",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:10",
+      "enginePaths": {
+        "baresip": "used for SIP auth",
+        "linphone": "used for SIP auth",
+        "parity": "identical"
+      },
+      "conditions": "PasswordVisualTransformation unless revealed. Saved verbatim (never trimmed) because the accounts blob is Keystore-encrypted at rest.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:431"
+    },
+    {
+      "id": "sip_account_editor_password_visibility_toggle",
+      "parent": "sip_account_editor_password_field",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.show_password|R.string.hide_password",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "hidden",
+        "showing"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:218",
+      "dataSource": "local showPassword state",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:113",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Trailing icon: Visibility when masked, VisibilityOff when revealed; resets when the dialog is recreated (remember(existing)).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:220"
+    },
+    {
+      "id": "sip_account_editor_domain_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.server_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:228",
+      "dataSource": "SipAccount.domain",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:11",
+      "enginePaths": {
+        "baresip": "route host via SignalingRoute",
+        "linphone": "identity/route host via SignalingRoute",
+        "parity": "identical"
+      },
+      "conditions": "Trimmed on save; non-blank required for Save. Accepts sip:/sips: scheme, embedded :port and bracketed IPv6 via SignalingRoute.parseHostPort; invalid values refuse the account.",
+      "sourceRef": "sip-api/src/main/kotlin/org/evensteven/phone/sip/SignalingRoute.kt:142"
+    },
+    {
+      "id": "sip_account_editor_port_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.port_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "digits"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:235",
+      "dataSource": "SipAccount.port",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:12",
+      "enginePaths": {
+        "baresip": "route port",
+        "linphone": "route port",
+        "parity": "identical"
+      },
+      "conditions": "Number keyboard; digits-only filter. Saved as 1..65535 or the transport default when unparsable. Switching transport rewrites text only when it is exactly 5060/5061.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:212"
+    },
+    {
+      "id": "sip_account_editor_transport_group",
+      "parent": "sip_account_editor_dialog",
+      "kind": "chip_group",
+      "role": "Chip",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.transport_label",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "udp_selected",
+        "tcp_selected",
+        "tls_selected",
+        "none_selected"
+      ],
+      "actions": [
+        "select"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:246",
+      "dataSource": "SipTransport",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:10",
+      "enginePaths": {
+        "baresip": "TLS requires build caps.tls or refuses (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:549)",
+        "linphone": "TLS supported by liblinphone",
+        "parity": "identical"
+      },
+      "conditions": "One FilterChip per SipTransport.entries. transport is null under requiresPolicyReview, which disables Save. Selecting a chip rewrites the port text 5060/5061 to the new transport default.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:82"
+    },
+    {
+      "id": "sip_account_editor_transport_udp_chip",
+      "parent": "sip_account_editor_transport_group",
+      "kind": "chip",
+      "role": "Chip",
+      "label": {
+        "text": "UDP",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected",
+        "unselected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:248",
+      "dataSource": "SipTransport.UDP",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:11",
+      "enginePaths": {
+        "baresip": "supported",
+        "linphone": "supported",
+        "parity": "identical"
+      },
+      "conditions": "defaultPort 5060.",
+      "sourceRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:11"
+    },
+    {
+      "id": "sip_account_editor_transport_tcp_chip",
+      "parent": "sip_account_editor_transport_group",
+      "kind": "chip",
+      "role": "Chip",
+      "label": {
+        "text": "TCP",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected",
+        "unselected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:248",
+      "dataSource": "SipTransport.TCP",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:12",
+      "enginePaths": {
+        "baresip": "supported",
+        "linphone": "supported",
+        "parity": "identical"
+      },
+      "conditions": "defaultPort 5060.",
+      "sourceRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:12"
+    },
+    {
+      "id": "sip_account_editor_transport_tls_chip",
+      "parent": "sip_account_editor_transport_group",
+      "kind": "chip",
+      "role": "Chip",
+      "label": {
+        "text": "TLS",
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected",
+        "unselected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:248",
+      "dataSource": "SipTransport.TLS",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:13",
+      "enginePaths": {
+        "baresip": "requires caps.tls or refuses (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:549-551)",
+        "linphone": "supported by liblinphone",
+        "parity": "identical"
+      },
+      "conditions": "defaultPort 5061. Required for mandatory media encryption and for the SOCKS5 signaling proxy on both engines.",
+      "sourceRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:13"
+    },
+    {
+      "id": "sip_account_editor_media_encryption_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "read_only_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.media_encryption_label",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "none",
+        "srtp",
+        "dtls",
+        "zrtp",
+        "unset_policy_review"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:260",
+      "dataSource": "SipMediaEncryption",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:3",
+      "enginePaths": {
+        "baresip": "mapped per build caps (srtp/dtls/zrtp); unsupported selection refuses (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:546-563)",
+        "linphone": "all four mapped to liblinphone MediaEncryption (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:1216-1227)",
+        "parity": "identical"
+      },
+      "conditions": "Read-only value with dropdown overlay; empty when mediaEncryption is null (requiresPolicyReview). Save disabled while null. Default NONE.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/model/SipAccount.kt:7"
+    },
+    {
+      "id": "sip_account_editor_media_encryption_menu",
+      "parent": "sip_account_editor_media_encryption_field",
+      "kind": "dropdown_menu",
+      "role": "DropdownList",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "expanded",
+        "collapsed"
+      ],
+      "actions": [
+        "select_item",
+        "dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:279",
+      "dataSource": "SipMediaEncryption",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:3",
+      "enginePaths": {
+        "baresip": "selection may be refused by build caps",
+        "linphone": "all selections accepted",
+        "parity": "identical"
+      },
+      "conditions": "Expanded by tapping the field overlay.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:274"
+    },
+    {
+      "id": "sip_account_editor_media_encryption_item",
+      "parent": "sip_account_editor_media_encryption_menu",
+      "kind": "dropdown_menu_item",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.enc_none|R.string.enc_srtp|R.string.enc_dtls|R.string.enc_zrtp",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "selected",
+        "unselected"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:284",
+      "dataSource": "SipMediaEncryption",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipEnums.kt:3",
+      "enginePaths": {
+        "baresip": "SRTP/DTLS/ZRTP depend on caps",
+        "linphone": "SRTP/DTLS/ZRTP supported",
+        "parity": "identical",
+        "parityNote": "ZRTP caveat (h-check C3 N3): baresip native shim never sets the ZRTP capability bit (jni_baresip_shim.c:799-811 sets TLS/SRTP/DTLS/AUDIO only); Linphone maps ZRTP (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:1216-1221). Parity identical for NONE/SRTP/DTLS offerings."
+      },
+      "conditions": "One item per entry (NONE, SRTP, DTLS, ZRTP). Selecting NONE clears the mandatory switch flag; other selections keep it.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:231"
+    },
+    {
+      "id": "sip_account_editor_media_encryption_mandatory_switch",
+      "parent": "sip_account_editor_dialog",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.media_encryption_mandatory_title; R.string.media_encryption_mandatory_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "media_encryption_mandatory_title"
+      },
+      "states": [
+        "checked",
+        "unchecked",
+        "hidden"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:302",
+      "dataSource": "SipAccount.mediaEncryptionMandatory",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:44",
+      "enginePaths": {
+        "baresip": "requires TLS signalling and encryption != NONE (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:538-545)",
+        "linphone": "same requirements (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:541-556)",
+        "parity": "identical"
+      },
+      "conditions": "Shown only when mediaEncryption != null && != NONE. Subtitle media_encryption_mandatory_subtitle. Saved as mandatory && encryption != NONE.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:237"
+    },
+    {
+      "id": "sip_account_editor_auth_username_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.auth_user_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:310",
+      "dataSource": "SipAccount.authUsername",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:9",
+      "enginePaths": {
+        "baresip": "carried as authUser",
+        "linphone": "createAuthInfo authUser",
+        "parity": "identical"
+      },
+      "conditions": "Optional; trimmed on save. effectiveAuthUser falls back to cleanUser when blank.",
+      "sourceRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:52"
+    },
+    {
+      "id": "sip_account_editor_outbound_proxy_field",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.outbound_proxy_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:317",
+      "dataSource": "SipAccount.outboundProxy",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:13",
+      "enginePaths": {
+        "baresip": "kept in raw stored form in the native account",
+        "linphone": "route host via SignalingRoute",
+        "parity": "identical"
+      },
+      "conditions": "Optional; trimmed on save. Overrides only the route host/port in SignalingRoute, never identity host or transport; a ;transport= parameter is rejected. Replaced by the SOCKS loopback leg when the signaling proxy is bound.",
+      "sourceRef": "sip-api/src/main/kotlin/org/evensteven/phone/sip/SignalingRoute.kt:143"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_switch",
+      "parent": "sip_account_editor_dialog",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_signaling_proxy_title; R.string.sip_signaling_proxy_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "sip_signaling_proxy_title"
+      },
+      "states": [
+        "checked",
+        "unchecked"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:324",
+      "dataSource": "SipAccount.signalingProxyType",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:18",
+      "enginePaths": {
+        "baresip": "TLS-over-SOCKS plugin leg only; refused without loopback port (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:504-520)",
+        "linphone": "same plugin gate (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:485-506)",
+        "parity": "identical"
+      },
+      "conditions": "Off saves SignalingProxyType.NONE; on saves SOCKS5 and reveals host/port/username/password/auth fields. Subtitle sip_signaling_proxy_subtitle says the path is not yet available and never falls back to direct. Fields are preserved when toggled off.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:251"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_host_field",
+      "parent": "sip_account_editor_signaling_proxy_switch",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_signaling_proxy_host_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled",
+        "hidden"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:331",
+      "dataSource": "SipAccount.signalingProxyHost",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:19",
+      "enginePaths": {
+        "baresip": "resolved into SignalingProxySpec",
+        "linphone": "resolved into SignalingProxySpec",
+        "parity": "identical"
+      },
+      "conditions": "Shown only while the switch is on. Trimmed on save; invalid host refuses the account naming signalingProxyHost (never dials direct).",
+      "sourceRef": "sip-api/src/main/kotlin/org/evensteven/phone/sip/SignalingRoute.kt:163"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_port_field",
+      "parent": "sip_account_editor_signaling_proxy_switch",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.port_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "digits",
+        "hidden"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:339",
+      "dataSource": "SipAccount.signalingProxyPort",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:20",
+      "enginePaths": {
+        "baresip": "resolved into SignalingProxySpec",
+        "linphone": "resolved into SignalingProxySpec",
+        "parity": "identical"
+      },
+      "conditions": "Shown only while the switch is on. Digits-only. Blank saves null; route then uses an embedded host port or 1080. Out-of-range digits are kept so the route refusal names signalingProxyPort.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:264"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_username_field",
+      "parent": "sip_account_editor_signaling_proxy_switch",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_signaling_proxy_username_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled",
+        "hidden"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:347",
+      "dataSource": "SipAccount.signalingProxyUsername",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:21",
+      "enginePaths": {
+        "baresip": "resolved into SignalingProxySpec",
+        "linphone": "resolved into SignalingProxySpec",
+        "parity": "identical"
+      },
+      "conditions": "Shown only while the switch is on. Trimmed on save. Required when the auth switch is on; otherwise the route refuses naming signalingProxyUsername.",
+      "sourceRef": "sip-api/src/main/kotlin/org/evensteven/phone/sip/SignalingRoute.kt:171"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_password_field",
+      "parent": "sip_account_editor_signaling_proxy_switch",
+      "kind": "password_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.password_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "masked",
+        "revealed",
+        "empty",
+        "filled",
+        "hidden"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:355",
+      "dataSource": "SipAccount.signalingProxyPassword",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:22",
+      "enginePaths": {
+        "baresip": "resolved at the app edge for the SOCKS plugin; never in the descriptor",
+        "linphone": "resolved at the app edge for the SOCKS plugin; never in the descriptor",
+        "parity": "identical"
+      },
+      "conditions": "Shown only while the switch is on. Saved verbatim (never trimmed); rides the Keystore-encrypted accounts blob and is never logged.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:442"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_password_visibility_toggle",
+      "parent": "sip_account_editor_signaling_proxy_password_field",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.sip_signaling_proxy_password_show|R.string.sip_signaling_proxy_password_hide",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "hidden",
+        "showing"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:366",
+      "dataSource": "local showSignalingProxyPassword state",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:103",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Trailing Visibility/VisibilityOff icon toggles password masking.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:373"
+    },
+    {
+      "id": "sip_account_editor_signaling_proxy_auth_switch",
+      "parent": "sip_account_editor_signaling_proxy_switch",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_signaling_proxy_auth_title; R.string.sip_signaling_proxy_auth_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "sip_signaling_proxy_auth_title"
+      },
+      "states": [
+        "checked",
+        "unchecked",
+        "hidden"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:385",
+      "dataSource": "SipAccount.signalingProxyAuthRequired",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:23",
+      "enginePaths": {
+        "baresip": "resolved into SignalingProxySpec",
+        "linphone": "resolved into SignalingProxySpec",
+        "parity": "identical"
+      },
+      "conditions": "Shown only while the proxy switch is on. Subtitle sip_signaling_proxy_auth_subtitle. Turning it on with a blank username makes the route refuse the account.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:385"
+    },
+    {
+      "id": "sip_account_editor_embedded_tailscale_switch",
+      "parent": "sip_account_editor_dialog",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_use_embedded_ts_title; R.string.sip_use_embedded_ts_subtitle | R.string.sip_use_embedded_ts_subtitle_active",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "sip_use_embedded_ts_title"
+      },
+      "states": [
+        "checked",
+        "unchecked"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:392",
+      "dataSource": "SipAccount.useEmbeddedTailscale",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/SipAccountData.kt:42",
+      "enginePaths": {
+        "baresip": "refused when required: 'embedded relay required but unavailable in this engine: useEmbeddedTailscale' (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:502)",
+        "linphone": "relay provided via embeddedTailscaleRelayProvider (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:565-584)",
+        "parity": "linphone-only"
+      },
+      "conditions": "Initial value defaultUseEmbeddedTailscale(saved, global embeddedTailscaleEnabled) (saved choice wins for existing accounts). Subtitle active variant when global tsnet is on. Preset apply can force it on (TAILSCALE_PBX or global on).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:471"
+    },
+    {
+      "id": "sip_account_editor_embedded_tailscale_hint",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.sip_use_embedded_ts_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:404",
+      "dataSource": "embeddedTailscaleEnabled && !useEmbeddedTailscale",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:404",
+      "enginePaths": {
+        "baresip": "hint only; the switch itself is refused",
+        "linphone": "hint only",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only when built-in Tailscale is enabled globally and this account's relay switch is off.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:404"
+    },
+    {
+      "id": "sip_account_editor_save_button",
+      "parent": "sip_account_editor_dialog",
+      "kind": "button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.save",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled",
+        "disabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:416",
+      "dataSource": "form validity (username, domain, transport, mediaEncryption)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:247",
+      "enginePaths": {
+        "baresip": "saves regardless of engine; engine refuses unsupported combinations at registration",
+        "linphone": "saves regardless of engine; engine refuses unsupported combinations at registration",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Enabled only when username and domain are non-blank AND transport != null AND mediaEncryption != null. On tap builds a SipAccount copy: trimmed username/authUsername/domain/outboundProxy/proxy host/username, verbatim passwords, parsed port, proxy type/port/auth, transport, preset, tailnet switch, requiresPolicyReview=false, effective mandatory flag.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:414"
+    },
+    {
+      "id": "sip_account_editor_cancel_button",
+      "parent": "sip_account_editor_dialog",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.cancel",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:458",
+      "dataSource": "onDismiss callback",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:458",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Discards edits and closes the dialog. No account delete action exists in this editor (delete lives on the account card).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:458"
+    },
+    {
+      "id": "audio_codecs_dialog",
+      "parent": "settings_sheet",
+      "kind": "dialog",
+      "role": "Dialog",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.audio_codecs_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "non_empty",
+        "empty"
+      ],
+      "actions": [
+        "dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:479",
+      "dataSource": "List<AudioCodecInfo>",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/AudioCodec.kt:15",
+      "enginePaths": {
+        "baresip": "get/applyAudioCodecPreferences implemented (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:705)",
+        "linphone": "get/applyAudioCodecPreferences implemented (app/src/main/java/org/evensteven/phone/sip/LinphoneEngine.kt:259)",
+        "parity": "identical"
+      },
+      "conditions": "Opened from the Appearance settings SIP-audio-codecs action (app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:456); preferences are global and applied by whichever engine is active.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:574"
+    },
+    {
+      "id": "audio_codecs_subtitle",
+      "parent": "audio_codecs_dialog",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.audio_codecs_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:496",
+      "dataSource": "static",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:496",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Explains enable/disable/reorder with top = highest priority.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:496"
+    },
+    {
+      "id": "audio_codecs_empty_state",
+      "parent": "audio_codecs_dialog",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.audio_codecs_empty",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:503",
+      "dataSource": "codecs.isEmpty()",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:502",
+      "enginePaths": {
+        "baresip": "no codecs reported by the port",
+        "linphone": "no codecs reported by liblinphone",
+        "parity": "identical"
+      },
+      "conditions": "Shown instead of the list when the engine reports no codecs.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:502"
+    },
+    {
+      "id": "audio_codec_row",
+      "parent": "audio_codecs_dialog",
+      "kind": "list_item",
+      "role": "ListItem",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "codec.displayTitle"
+      },
+      "states": [
+        "enabled",
+        "disabled",
+        "mandatory_fallback"
+      ],
+      "actions": [
+        "reorder",
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:509",
+      "dataSource": "AudioCodecInfo",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/AudioCodec.kt:15",
+      "enginePaths": {
+        "baresip": "port-provided codec list",
+        "linphone": "liblinphone codec list",
+        "parity": "identical"
+      },
+      "conditions": "One row per codec in priority order (index 0 = highest). Contains title, subtitle, move up/down and enable switch.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:515"
+    },
+    {
+      "id": "audio_codec_row_title",
+      "parent": "audio_codec_row",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:522",
+      "dataSource": "AudioCodecInfo.displayTitle",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/AudioCodec.kt:23",
+      "enginePaths": {
+        "baresip": "port-provided",
+        "linphone": "liblinphone-provided",
+        "parity": "identical"
+      },
+      "conditions": "Single line with ellipsis.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:522"
+    },
+    {
+      "id": "audio_codec_row_subtitle",
+      "parent": "audio_codec_row",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:529",
+      "dataSource": "AudioCodecInfo.displaySubtitle",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/AudioCodec.kt:30",
+      "enginePaths": {
+        "baresip": "port-provided",
+        "linphone": "liblinphone-provided",
+        "parity": "identical"
+      },
+      "conditions": "Single line.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:529"
+    },
+    {
+      "id": "audio_codec_move_up_button",
+      "parent": "audio_codec_row",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.move_codec_up_button",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled",
+        "disabled_at_top"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:536",
+      "dataSource": "moveAudioCodecUp(list, index)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:107",
+      "enginePaths": {
+        "baresip": "applies to shared preference list",
+        "linphone": "applies to shared preference list",
+        "parity": "identical"
+      },
+      "conditions": "Enabled only when index > 0; swaps the row with the previous one.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:538"
+    },
+    {
+      "id": "audio_codec_move_down_button",
+      "parent": "audio_codec_row",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.move_codec_down_button",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled",
+        "disabled_at_bottom"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:594",
+      "dataSource": "moveAudioCodecDown(list, index)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:116",
+      "enginePaths": {
+        "baresip": "applies to shared preference list",
+        "linphone": "applies to shared preference list",
+        "parity": "identical"
+      },
+      "conditions": "Enabled only when index < lastIndex; swaps the row with the next one.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:549"
+    },
+    {
+      "id": "audio_codec_enable_switch",
+      "parent": "audio_codec_row",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "codec.displayTitle"
+      },
+      "states": [
+        "checked",
+        "unchecked",
+        "disabled_mandatory_fallback"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:558",
+      "dataSource": "AudioCodecInfo.enabled / isMandatoryFallback",
+      "dataRef": "core-model/src/main/kotlin/org/evensteven/phone/model/AudioCodec.kt:27",
+      "enginePaths": {
+        "baresip": "applied through applyAudioCodecPreferences",
+        "linphone": "applied through applyAudioCodecPreferences",
+        "parity": "identical"
+      },
+      "conditions": "Mandatory fallback is forced checked and disabled. Disabling the last enabled codec is rejected by isAudioCodecToggleAllowed.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:129"
+    },
+    {
+      "id": "audio_codecs_save_button",
+      "parent": "audio_codecs_dialog",
+      "kind": "button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.save",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled",
+        "disabled_empty"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:620",
+      "dataSource": "codecs list",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:575",
+      "enginePaths": {
+        "baresip": "saved as AudioCodecPreference",
+        "linphone": "saved as AudioCodecPreference",
+        "parity": "identical"
+      },
+      "conditions": "Enabled only when at least one codec row exists; calls onSave(codecs).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:572"
+    },
+    {
+      "id": "audio_codecs_cancel_button",
+      "parent": "audio_codecs_dialog",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.cancel",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:627",
+      "dataSource": "onDismiss callback",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:581",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Discards codec edits and closes the dialog.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsAccountDialogs.kt:580"
+    },
+    {
+      "id": "tailscale_settings_card",
+      "parent": "settings_sheet",
+      "kind": "card",
+      "role": "Card",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "embedded_running",
+        "embedded_starting",
+        "embedded_needs_login",
+        "embedded_error",
+        "embedded_stopped",
+        "system_connected"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:463",
+      "dataSource": "TailscaleCardState",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:451",
+      "enginePaths": {
+        "baresip": "global tsnet node is engine-independent; per-account relay use is refused by baresip (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:502)",
+        "linphone": "global tsnet node is engine-independent; per-account relay supported",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Rendered in the settings sheet network block from Settings.embeddedTailscaleEnabled plus EmbeddedTailscaleStatus and system TailscaleStatus.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:312"
+    },
+    {
+      "id": "tailscale_card_title",
+      "parent": "tailscale_settings_card",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:502",
+      "dataSource": "static",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:502",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Title row also carries the status dot; max 2 lines.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:502"
+    },
+    {
+      "id": "tailscale_status_dot",
+      "parent": "tailscale_settings_card",
+      "kind": "status_indicator",
+      "role": "Image",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "running_green",
+        "starting_amber",
+        "needs_login_orange",
+        "error_error",
+        "system_connected_green",
+        "stopped_outline"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:511",
+      "dataSource": "TailscaleCardState.embeddedState / systemConnected",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:472",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "8dp circle; color priority RUNNING, STARTING, NEEDS_LOGIN, ERROR, system connected, else outline. Decorative (no content description).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:472"
+    },
+    {
+      "id": "tailscale_status_text",
+      "parent": "tailscale_settings_card",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_connected|R.string.ts_embedded_starting|R.string.ts_embedded_needs_login|R.string.ts_embedded_error|R.string.tailscale_connected|R.string.ts_embedded_subtitle",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "connected",
+        "starting",
+        "needs_login",
+        "error",
+        "system_connected",
+        "stopped_subtitle"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:539",
+      "dataSource": "embeddedTailscaleStatusText(state, ip, detail, systemConnected, systemIp)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:349",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Max 2 lines; error color only in ERROR state. CONNECTED shows the embedded IP (fallback 100.x), ERROR the detail (fallback error), SYSTEM_CONNECTED the system IP.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:349"
+    },
+    {
+      "id": "tailscale_embedded_switch",
+      "parent": "tailscale_settings_card",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "ts_embedded_title"
+      },
+      "states": [
+        "checked",
+        "unchecked"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:554",
+      "dataSource": "Settings.embeddedTailscaleEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/SettingsRepository.kt:151",
+      "enginePaths": {
+        "baresip": "global node is engine-independent; baresip refuses per-account relay (engine-baresip/src/main/kotlin/org/evensteven/phone/sip/baresip/BaresipSipEngine.kt:502)",
+        "linphone": "global node is engine-independent; per-account relay supported",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Checked = embeddedEnabled. Tap calls onToggleEmbedded, which persists the preference then starts/stops the userspace node (EmbeddedTailscaleManager.enable/disable). Switch content description is the localized card title.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:327"
+    },
+    {
+      "id": "tailscale_login_explainer",
+      "parent": "tailscale_settings_card",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_login_explainer",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:570",
+      "dataSource": "EmbeddedTailscaleState.NEEDS_LOGIN && loginUrl non-blank",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:566",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only while the node needs login and a login URL exists.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:566"
+    },
+    {
+      "id": "tailscale_login_url",
+      "parent": "tailscale_settings_card",
+      "kind": "selectable_text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "long_press_selection",
+        "copy"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:581",
+      "dataSource": "EmbeddedTailscaleStatus.loginUrl",
+      "dataRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:45",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Selectable (SelectionContainer) tailnet login URL, shown only with the explainer. Value is dynamic and may be a headscale/control URL.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:580"
+    },
+    {
+      "id": "tailscale_login_copy_button",
+      "parent": "tailscale_settings_card",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.ts_embedded_copy",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:588",
+      "dataSource": "EmbeddedTailscaleStatus.loginUrl",
+      "dataRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:45",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Copies the login URL to the clipboard (ClipData label = localized Copy). Shown only with the explainer.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:591"
+    },
+    {
+      "id": "tailscale_sign_in_button",
+      "parent": "tailscale_settings_card",
+      "kind": "button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_sign_in",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:610",
+      "dataSource": "EmbeddedTailscaleStatus.state/loginUrl",
+      "dataRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:42",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only while NEEDS_LOGIN and loginUrl non-blank. Opens the URL via EmbeddedTailscaleManager.openLoginUrl.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:551"
+    },
+    {
+      "id": "tailscale_configure_button",
+      "parent": "tailscale_settings_card",
+      "kind": "outlined_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_configure",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:617",
+      "dataSource": "onConfigureClick callback",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:618",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Opens EmbeddedTailscaleConfigDialog (hostname, auth key, control URL, sign out).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:325"
+    },
+    {
+      "id": "tailscale_system_refresh_button",
+      "parent": "tailscale_settings_card",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.refresh_button",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:625",
+      "dataSource": "TailscaleStatus.isInstalled && !embeddedEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/network/TailscaleMonitor.kt:17",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only when the system Tailscale app is installed and the embedded node is off. Re-detects the system tailnet (TailscaleMonitor.refresh).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/TailscaleMonitor.kt:74"
+    },
+    {
+      "id": "tailscale_open_system_button",
+      "parent": "tailscale_settings_card",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.tailscale_open",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:628",
+      "dataSource": "TailscaleStatus.isInstalled && !embeddedEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/network/TailscaleMonitor.kt:17",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown with the refresh button. Launches the external com.tailscale.ipn app (TailscaleMonitor.launchTailscaleApp).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/TailscaleMonitor.kt:131"
+    },
+    {
+      "id": "embedded_tailscale_config_dialog",
+      "parent": "tailscale_settings_card",
+      "kind": "dialog",
+      "role": "Dialog",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_config_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "running",
+        "stopped"
+      ],
+      "actions": [
+        "dismiss"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:160",
+      "dataSource": "Settings.embeddedTailscaleHostname / embeddedTailscaleControlUrl + stored auth key",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/SettingsRepository.kt:164",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Opened by the Tailscale card Configure button (adjacent file included because the requested tailnet login/logout surface lives here). isRunning = EmbeddedTailscaleState.RUNNING controls Sign out visibility.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:519"
+    },
+    {
+      "id": "embedded_tailscale_hostname_field",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_hostname_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:182",
+      "dataSource": "Settings.embeddedTailscaleHostname",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/SettingsRepository.kt:164",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Saved on Save; blank falls back to hostname 'evensteven' when starting the node.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:243"
+    },
+    {
+      "id": "embedded_tailscale_auth_key_field",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "password_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_auth_key_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "masked",
+        "revealed",
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:189",
+      "dataSource": "stored Tailscale auth key (Keystore-encrypted)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:170",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Optional auth key; masked unless revealed. Never logged.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:194"
+    },
+    {
+      "id": "embedded_tailscale_auth_key_visibility_toggle",
+      "parent": "embedded_tailscale_auth_key_field",
+      "kind": "icon_button",
+      "role": "IconButton",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": "R.string.show_password|R.string.hide_password",
+        "contentDescriptionText": null
+      },
+      "states": [
+        "hidden",
+        "showing"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:196",
+      "dataSource": "local showKey state",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:172",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Trailing Visibility/VisibilityOff icon.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:198"
+    },
+    {
+      "id": "embedded_tailscale_control_url_field",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "text_field",
+      "role": "TextField",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_control_url_hint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "empty",
+        "filled"
+      ],
+      "actions": [
+        "text_input",
+        "clear"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:205",
+      "dataSource": "Settings.embeddedTailscaleControlUrl",
+      "dataRef": "app/src/main/java/org/evensteven/phone/data/SettingsRepository.kt:164",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Optional custom control/headscale URL; blank uses the default Tailscale control server.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:244"
+    },
+    {
+      "id": "embedded_tailscale_save_button",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.save",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:215",
+      "dataSource": "hostname/authKey/controlUrl local fields",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:169",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Calls onSave(hostname, authKey, controlUrl) then dismisses; the sheet persists and restarts the node.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:524"
+    },
+    {
+      "id": "embedded_tailscale_logout_button",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_logout",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible_running",
+        "hidden_stopped"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:225",
+      "dataSource": "isRunning parameter",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:224",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only while the embedded node is RUNNING; error-colored. Calls onLogout (disable + logout, deleting tsnet state) then dismisses.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/network/EmbeddedTailscaleManager.kt:339"
+    },
+    {
+      "id": "embedded_tailscale_cancel_button",
+      "parent": "embedded_tailscale_config_dialog",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.cancel",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:235",
+      "dataSource": "onDismiss callback",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:235",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Discards edits and closes the dialog.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsDialogs.kt:235"
+    },
+    {
+      "id": "push_settings_card",
+      "parent": "settings_sheet",
+      "kind": "card",
+      "role": "Card",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_card_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "active_connected",
+        "active_disconnected",
+        "disabled"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:650",
+      "dataSource": "PushCardState",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:641",
+      "enginePaths": {
+        "baresip": "engine-neutral (push delivery independent of SIP engine)",
+        "linphone": "engine-neutral (push delivery independent of SIP engine)",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Rendered in the settings sheet network block; carries enable switch, status, endpoint copy, configure and test wake.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:332"
+    },
+    {
+      "id": "push_card_title",
+      "parent": "push_settings_card",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_card_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:694",
+      "dataSource": "static",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:694",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Title next to the push status dot; also used as the switch content description.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:694"
+    },
+    {
+      "id": "push_status_dot",
+      "parent": "push_settings_card",
+      "kind": "status_indicator",
+      "role": "Image",
+      "label": {
+        "text": null,
+        "stringResource": null,
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "active_connected_green",
+        "active_disconnected_amber",
+        "disabled_outline"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:687",
+      "dataSource": "PushCardState.pushEnabled / pushConnected",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:658",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "8dp circle; decorative (no content description).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:658"
+    },
+    {
+      "id": "push_status_text",
+      "parent": "push_settings_card",
+      "kind": "text",
+      "role": "Text",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_status_disabled|R.string.push_status_active",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "disabled",
+        "detail",
+        "active"
+      ],
+      "actions": [],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:706",
+      "dataSource": "pushSubtitleText(pushEnabled, pushMode, pushStatusDetail)",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:302",
+      "enginePaths": {
+        "baresip": "shared UI; no engine-specific branch",
+        "linphone": "shared UI; no engine-specific branch",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Disabled wins, then a non-blank detail (\"ntfy • detail\" or \"UnifiedPush • detail\"), then active. Max 2 lines.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsSectionLogic.kt:302"
+    },
+    {
+      "id": "push_enable_switch",
+      "parent": "push_settings_card",
+      "kind": "switch",
+      "role": "Switch",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_card_title",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": "push_card_title"
+      },
+      "states": [
+        "checked",
+        "unchecked"
+      ],
+      "actions": [
+        "toggle"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:717",
+      "dataSource": "PushCardState.pushEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:642",
+      "enginePaths": {
+        "baresip": "engine-neutral",
+        "linphone": "engine-neutral",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Checked = pushEnabled; toggle persists via SettingsRepository.setPushEnabled.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:342"
+    },
+    {
+      "id": "push_configure_button",
+      "parent": "push_settings_card",
+      "kind": "outlined_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.ts_embedded_configure",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "enabled"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:731",
+      "dataSource": "onConfigureClick callback",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:732",
+      "enginePaths": {
+        "baresip": "engine-neutral",
+        "linphone": "engine-neutral",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Reuses the ts_embedded_configure string; opens PushConfigDialog (mode, distributor, ntfy server/topic/token, RFC 8599, Web Push encryption).",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:532"
+    },
+    {
+      "id": "push_copy_endpoint_button",
+      "parent": "push_settings_card",
+      "kind": "outlined_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_copy_endpoint",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:738",
+      "dataSource": "PushCardState.displayEndpoint",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:645",
+      "enginePaths": {
+        "baresip": "engine-neutral",
+        "linphone": "engine-neutral",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only when displayEndpoint is non-blank; copies the shareable push endpoint to the clipboard.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:355"
+    },
+    {
+      "id": "push_test_wake_button",
+      "parent": "push_settings_card",
+      "kind": "text_button",
+      "role": "Button",
+      "label": {
+        "text": null,
+        "stringResource": "R.string.push_test_wake",
+        "contentDescriptionResource": null,
+        "contentDescriptionText": null
+      },
+      "states": [
+        "visible",
+        "hidden"
+      ],
+      "actions": [
+        "tap"
+      ],
+      "codePath": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt",
+      "codeRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:749",
+      "dataSource": "PushCardState.pushEnabled",
+      "dataRef": "app/src/main/java/org/evensteven/phone/ui/settings/SettingsNetworkSections.kt:748",
+      "enginePaths": {
+        "baresip": "engine-neutral",
+        "linphone": "engine-neutral",
+        "parity": "engine-neutral"
+      },
+      "conditions": "Shown only when push is active; injects a test incoming push wake.",
+      "sourceRef": "app/src/main/java/org/evensteven/phone/ui/settings/LinesAndSettingsSheet.kt:359"
+    }
+  ]
+}

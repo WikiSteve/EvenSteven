@@ -483,4 +483,11 @@
     <string name="account_caller_id_provider_note">شماره شناسه تماس‌گیرنده را اپراتور شما تعیین می‌کند. بسیاری از اپراتورها به‌جای نام ارسال‌شده، جستجوی CNAM خود را نشان می‌دهند.</string>
     <string name="account_caller_id_name_error">حداکثر ۱۵ نویسه، بدون علامت نقل‌قول یا نویسه کنترلی.</string>
     <string name="account_caller_id_name_counter">%1$d/%2$d</string>
+    <string name="remote_control_banner">REMOTE CONTROL</string>
+    <string name="remote_control_banner_subtitle">کنترل از طریق %1$s</string>
+    <string name="remote_control_banner_tap_to_end">برای پایان جلسه ضربه بزنید</string>
+    <string name="remote_control_banner_cd">کنترل از راه دور فعال است. برای پایان جلسه ضربه بزنید.</string>
+    <string name="remote_control_settings_title">کنترل از راه دور (#489)</string>
+    <string name="remote_control_settings_subtitle">وقتی روشن است، یک کنترل‌کننده جفت‌شده می‌تواند این برنامه را بخواند و کنترل کند. جلسات پس از ۵ دقیقه بی‌کاری منقضی می‌شوند. خاموش کردن آن به هر جلسه فعال پایان می‌دهد.</string>
+    <string name="remote_control_paired_keys">کلیدهای کنترل‌کننده جفت‌شده: %1$d</string>
 </resources>

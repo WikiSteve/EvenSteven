@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "capturedAtMs": 1737292800000,
+  "activityName": "DialerActivity",
+  "activeTab": "dialer",
+  "openDialogs": [],
+  "remoteControlActive": false,
+  "callState": null,
+  "accounts": [],
+  "root": {
+    "nodeId": "root[0]",
+    "testTag": null,
+    "role": "root",
+    "text": null,
+    "contentDescription": null,
+    "value": null,
+    "stateDescription": null,
+    "focused": false,
+    "enabled": true,
+    "clickable": false,
+    "editable": false,
+    "checked": false,
+    "selected": false,
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 0,
+      "bottom": 0
+    },
+    "children": [
+      {
+        "nodeId": "dialpad_number_textfield",
+        "testTag": "dialpad_number_textfield",
+        "role": "textfield"
+      },
+      {
+        "nodeId": "button[2]",
+        "testTag": "dialpad_key_1",
+        "role": "button"
+      },
+      {
+        "nodeId": "button[3]",
+        "role": "button"
+      },
+      {
+        "nodeId": "container[1]",
+        "role": "container",
+        "children": [
+          {
+            "nodeId": "dialpad_key_9",
+            "testTag": "dialpad_key_9",
+            "role": "button"
+          },
+          {
+            "nodeId": "dialpad_key_9",
+            "testTag": "dialpad_key_9",
+            "role": "button"
+          }
+        ]
+      },
+      {
+        "nodeId": "dialpad_backspace",
+        "testTag": "dialpad_backspace",
+        "role": "button"
+      },
+      {
+        "nodeId": "mystery_widget",
+        "testTag": "totally_unknown_tag",
+        "role": "button"
+      }
+    ]
+  },
+  "lines": [],
+  "selectedLineId": null,
+  "pathProfile": "",
+  "sipEngineChoice": "default"
+}
