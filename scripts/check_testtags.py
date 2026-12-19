@@ -51,7 +51,7 @@ area, their allowlist entries are deleted (the checker fails closed
 on stale entries).
 
 Allowlist (``--allowlist``, default ``<root>/scripts/testtag_allowlist.txt``):
-  One entry per line: ``untagged-interactive path:match # reason``.
+  v1 format, one entry per line: ``untagged-interactive path:match # reason``.
   ``path`` is root-relative POSIX; ``match`` is a single
   whitespace-free token that must occur in the finding's normalized
   source line (the checker uses the source line with whitespace
@@ -62,6 +62,24 @@ Allowlist (``--allowlist``, default ``<root>/scripts/testtag_allowlist.txt``):
   Each entry covers AT MOST ONE finding: an entry matching more than
   one finding on its path is an ``allowlist-overcoverage`` error
   (add one entry per site instead of widening an entry).
+
+  v2 format, one entry per site mapping::
+
+      untagged-interactive <tagname> <fingerprint> [sites=N] [values=a,b] # reason
+
+  ``tagname`` is a ``docs/remote-api/ui-catalog.json`` id (or an
+  ``unmapped_<slug>`` baseline placeholder), or a single-hole template
+  ``prefix{expr}suffix`` whose expanded names are listed by ``values=``.
+  ``fingerprint`` is ``<function>|<kind>:<name>|<signature>`` - no file
+  path and no line number, so moving a file does not invalidate it.
+  ``sites=N`` declares that the entry covers N findings at the same
+  fingerprint (mutually exclusive branches). Matching is a multiset:
+  every tagged finding must carry the mapped tagname/template, and every
+  ``sites`` slot must be consumed by a tagged or an untagged finding;
+  surplus findings fail, surplus slots are stale. A tagged
+  interpolation (``"prefix_${id}"``) or a non-literal tag without a
+  mapping is ``unmapped-site-tagged``. Template expansions and tagnames
+  are held to ``tag-format`` and global ``duplicate-tag`` uniqueness.
 
 Output: ``path:line: RULE: message`` per finding plus a summary.
 Exit codes: 0 = clean; 1 = findings, stale or over-covering allowlist
@@ -123,6 +141,8 @@ def tag_format_ok(tag):
     return all(re.fullmatch(r"[a-z0-9_]*", p) for p in parts)
 APPLY_TESTTAG_RE = re.compile(r"\.testTag\s*\(")
 PARAM_TESTTAG_RE = re.compile(r"\btestTag\s*:")
+APPLIED_TAG_RE = re.compile(
+    r'testTag\s*(?:\(\s*("(?:[^"\\]|\\.)*")|=\s*("(?:[^"\\]|\\.)*"|[A-Za-z_][\w.]*))')
 FUN_RE = re.compile(r"\bfun\s+([A-Za-z_][\w.]*)\s*(?:<[^>{]*>)?\s*\(")
 
 # Shared components that must expose a tag parameter, with the primary
@@ -246,6 +266,42 @@ def line_token(src, pos):
     return re.sub(r"\s+", "", line).replace("#", "_").replace(":", "_")[:60]
 
 
+# -- site fingerprints --------------------------------------------------
+# A fingerprint identifies an interactive site without a file path or a
+# line number, so a file move (#476) does not invalidate it:
+#   <function>|<kind>:<name>|<signature>
+FUN_ANY_RE = re.compile(r"\bfun\s+([A-Za-z_][\w.]*)\s*(?:<[^>{]*>)?\s*\(")
+NAMED_ARG_RE = re.compile(r"\s*([A-Za-z_]\w*)\s*=")
+
+
+def function_ranges(masked, match):
+    """(name, start, end) for every ``fun``, nested ones included."""
+    funcs = []
+    opens = [i for i, ch in enumerate(masked) if ch == "{"]
+    for m in FUN_ANY_RE.finditer(masked):
+        popen = m.end() - 1
+        if popen not in match:
+            continue
+        pclose = match[popen]
+        j = pclose + 1
+        while j < len(masked) and masked[j] in " \t\r\n":
+            j += 1
+        if j < len(masked) and masked[j] == "{":
+            end = match[j]
+        else:
+            # Expression body: bounded by the enclosing brace block.
+            end = len(masked) - 1
+            best = None
+            for o in opens:
+                if o < m.start() < match[o]:
+                    if best is None or match[o] < match[best]:
+                        best = o
+            if best is not None:
+                end = match[best]
+        funcs.append((m.group(1).rsplit(".", 1)[-1], m.start(), end))
+    return funcs
+
+
 @dataclass
 class Finding:
     path: str
@@ -254,21 +310,31 @@ class Finding:
     message: str
     match_text: str  # whitespace-free source-line token for allowlist
     allowlistable: bool = True
+    fingerprint: str = None  # <function>|<kind>:<name>|<signature>
+    tag: str = None  # normalised applied tag (literal or template)
 
 
 @dataclass
 class AllowEntry:
     rule: str
-    path: str
-    match: str
     reason: str
     lineno: int
     used: bool = field(default=False)
+    # v1 format: `untagged-interactive path:match # reason`
+    path: str = None
+    match: str = None
+    # v2 format: `untagged-interactive tagname fingerprint [sites=N]
+    #             [values=a,b] # reason`
+    tagname: str = None
+    fingerprint: str = None
+    sites: int = 1
+    values: list = None
 
 
 class FileChecker:
     def __init__(self, rel_path, text):
         self.rel_path = rel_path
+        self.raw = text
         self.orig_lines = text.splitlines()
         self.masked = mask_kotlin(text)
         self.match = bracket_matches(self.masked)
@@ -276,6 +342,7 @@ class FileChecker:
             i + 1 for i, ch in enumerate(self.masked) if ch == "\n"
         ]
         self.parens = [i for i, ch in enumerate(self.masked) if ch == "("]
+        self.funcs = function_ranges(self.masked, self.match)
         self.findings = []
 
     def line_of(self, pos):
@@ -288,20 +355,83 @@ class FileChecker:
         # embedded unambiguously in an allowlist "path:match # reason" line.
         return re.sub(r"\s+", "", src).replace("#", "_").replace(":", "_")[:60]
 
-    def add(self, pos, message):
-        self.findings.append(
-            Finding(self.rel_path, self.line_of(pos),
-                    "untagged-interactive", message, self.token_at(pos))
-        )
+    def function_at(self, pos):
+        """Nearest enclosing named ``fun``; file stem at top level."""
+        best = None
+        for name, start, end in self.funcs:
+            if start < pos < end and (
+                    best is None or end - start < best[2] - best[1]):
+                best = (name, start, end)
+        return best[0] if best else Path(self.rel_path).stem
 
-    def call_end(self, opening):
-        close = self.match[opening]
-        j = close + 1
-        while j < len(self.masked) and self.masked[j] in " \t\r\n":
-            j += 1
-        if j < len(self.masked) and self.masked[j] == "{":
-            return self.match[j]
-        return close
+    def top_level_chunks(self, start, end):
+        """Comma-separated argument chunks at bracket depth 0."""
+        chunks = []
+        depth = 0
+        chunk_start = start
+        for i in range(start, end):
+            ch = self.masked[i]
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                depth -= 1
+            elif ch == "," and depth == 0:
+                chunks.append((chunk_start, i))
+                chunk_start = i + 1
+        chunks.append((chunk_start, end))
+        return chunks
+
+    @staticmethod
+    def first_statement(text):
+        first = re.split(r"[;\n]", text.strip())[0]
+        return re.sub(r"\s+", "", first)[:32]
+
+    def handler_signature(self, start, end):
+        """Named handler args in source order, e.g. onClick=onTap."""
+        parts = []
+        for a, b in self.top_level_chunks(start, end):
+            text = self.masked[a:b]
+            m = NAMED_ARG_RE.match(text)
+            if not m:
+                continue
+            name = m.group(1)
+            if not name.startswith("on") and name != "label":
+                continue
+            value = text[m.end():].strip()
+            if value.startswith("{"):
+                inner = value[1:value.rfind("}")] if "}" in value else value[1:]
+                value = "{" + self.first_statement(inner) + "}"
+            else:
+                value = re.sub(r"\s+", "", value)[:32]
+            parts.append(f"{name}={value}")
+        return ",".join(parts) if parts else None
+
+    def fingerprint(self, pos, kind, start, end):
+        sig = self.handler_signature(start, end)
+        if sig is None:
+            sig = re.sub(r"\s+", "", self.masked[start:end])[:40]
+        return f"{self.function_at(pos)}|{kind}|{sig or '-'}"
+
+    def applied_tag(self, start, end):
+        """Normalised tag applied in masked[start:end], if any."""
+        for m in APPLIED_TAG_RE.finditer(self.raw, start, end):
+            # Comments/strings are blanked in the masked text: only a
+            # code-level `testTag` identifier counts.
+            if not self.masked.startswith("testTag", m.start()):
+                continue
+            literal = m.group(1) if m.group(1) is not None else m.group(2)
+            if literal.startswith('"'):
+                return normalise_tag(literal[1:-1])
+            return "<" + re.sub(r"\s+", "", literal)[:32] + ">"
+        return None
+
+    def add(self, pos, message, kind, sig_region, tag):
+        self.findings.append(Finding(
+            self.rel_path, self.line_of(pos),
+            "untagged-interactive" if tag is None else "tagged-site",
+            message, self.token_at(pos),
+            fingerprint=self.fingerprint(pos, kind, *sig_region),
+            tag=tag))
 
     def enclosing_call_open(self, pos):
         """Innermost '(' whose match is after pos (the enclosing call)."""
@@ -322,23 +452,36 @@ class FileChecker:
             opening = m.end() - 1
             close = self.match[opening]
             args = self.masked[opening : close + 1]
-            if not TESTTAG_RE.search(args):
-                self.add(m.start(), f"{m.group(1)} without testTag")
+            tag = self.applied_tag(opening + 1, close)
+            if tag is None and TESTTAG_RE.search(args):
+                tag = "<expr>"
+            self.add(m.start(), f"{m.group(1)} without testTag",
+                     f"call:{m.group(1)}", (opening + 1, close), tag)
         # clickable/combinedClickable modifiers: testTag must be in the
         # enclosing call's argument list (the modifier chain lives there).
         for m in CLICKABLE_RE.finditer(self.masked):
+            name = re.match(r"\.(combinedClickable|clickable)", m.group(0)).group(1)
+            kind = f"mod:{name}"
+            # Signature region: the modifier's own args or lambda body.
+            mod_open = m.end() - 1
+            sig_region = (mod_open + 1, self.match[mod_open])
             opening = self.enclosing_call_open(m.start())
             if opening is None:
-                self.add(m.start(), "clickable outside any call without testTag")
+                tag = self.applied_tag(*sig_region)
+                self.add(m.start(), "clickable outside any call without testTag",
+                         kind, sig_region, tag)
                 continue
             close = self.match[opening]
             args = self.masked[opening : close + 1]
-            if not TESTTAG_RE.search(args):
-                # Avoid double-counting when the enclosing call itself is
-                # an interactive Button etc. already reported above at the
-                # same site: clickable inside Modifier.testTag-less Button
-                # args is one finding, keyed to the clickable token.
-                self.add(m.start(), "clickable/combinedClickable without testTag")
+            tag = self.applied_tag(opening + 1, close)
+            if tag is None and TESTTAG_RE.search(args):
+                tag = "<expr>"
+            # Avoid double-counting when the enclosing call itself is
+            # an interactive Button etc. already reported above at the
+            # same site: clickable inside Modifier.testTag-less Button
+            # args is one finding, keyed to the clickable token.
+            self.add(m.start(), "clickable/combinedClickable without testTag",
+                     kind, sig_region, tag)
         return self.findings
 
 
@@ -444,13 +587,21 @@ def check_component(rel, masked, match, component_name):
 
 
 def registry_findings(checker):
-    """untagged-interactive in a registry file -> non-allowlistable registry-untagged."""
-    return [
-        Finding(fd.path, fd.line, "registry-untagged",
-                f"{fd.message} (registry file: not allowlistable)",
-                fd.match_text, False)
-        for fd in checker.findings if fd.rule == "untagged-interactive"
-    ]
+    """Registry files: untagged -> non-allowlistable registry-untagged.
+
+    Tagged sites stay in the list for the v2 mapping rules, but a
+    registry file never consumes an allowlist entry.
+    """
+    out = []
+    for fd in checker.findings:
+        if fd.rule == "untagged-interactive":
+            out.append(Finding(fd.path, fd.line, "registry-untagged",
+                               f"{fd.message} (registry file: not allowlistable)",
+                               fd.match_text, False))
+        else:
+            fd.allowlistable = False
+            out.append(fd)
+    return out
 
 
 def discover(root):
@@ -471,7 +622,33 @@ def discover(root):
     return sources
 
 
+TAGNAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+FINGERPRINT_RE = re.compile(r"^[A-Za-z_]\w*\|(?:call|mod):\w+\|.*$")
+TEMPLATE_RE = re.compile(r"\{([^{}]+)\}")
+
+
+def parse_tagname(tagname, lineno, path):
+    """Validate a v2 tagname: literal or single-hole ``prefix{expr}suffix``."""
+    holes = TEMPLATE_RE.findall(tagname)
+    if len(holes) > 1:
+        raise ValueError(
+            f"{path}:{lineno}: tagname {tagname!r} has more than one {{expr}} hole")
+    if not holes:
+        if not TAGNAME_RE.match(tagname):
+            raise ValueError(
+                f"{path}:{lineno}: tagname {tagname!r} must match ^[a-z][a-z0-9_]*$")
+        return
+    if not tag_format_ok(tagname):
+        raise ValueError(
+            f"{path}:{lineno}: tagname template {tagname!r} has invalid static parts")
+
+
 def load_allowlist(path):
+    """Parse v1 and v2 allowlist lines.
+
+    v1: ``untagged-interactive path:match # reason``
+    v2: ``untagged-interactive tagname fingerprint [sites=N] [values=a,b] # reason``
+    """
     entries = []
     for lineno, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.strip()
@@ -481,20 +658,175 @@ def load_allowlist(path):
             raise ValueError(f"{path}:{lineno}: allowlist entry lacks '# reason'")
         head, reason = line.split("#", 1)
         parts = head.split()
-        if len(parts) != 2 or ":" not in parts[1]:
+        if not parts or not reason.strip():
             raise ValueError(f"{path}:{lineno}: malformed allowlist entry")
-        rule, rest = parts[0], parts[1]
+        rule = parts[0]
         if rule != "untagged-interactive":
             raise ValueError(f"{path}:{lineno}: unknown rule {rule!r}")
-        fpath, match = rest.rsplit(":", 1)
-        if not fpath or not match or not reason.strip():
+        # v1: exactly `path:match`.
+        if len(parts) == 2 and ":" in parts[1]:
+            fpath, match = parts[1].rsplit(":", 1)
+            if not fpath or not match:
+                raise ValueError(f"{path}:{lineno}: malformed allowlist entry")
+            entries.append(AllowEntry(rule, reason.strip(), lineno,
+                                      path=fpath, match=match))
+            continue
+        # v2: `tagname fingerprint [sites=N] [values=a,b]`.
+        if len(parts) < 3:
             raise ValueError(f"{path}:{lineno}: malformed allowlist entry")
-        entries.append(AllowEntry(rule, fpath, match, reason.strip(), lineno))
+        tagname, fingerprint = parts[1], parts[2]
+        parse_tagname(tagname, lineno, path)
+        if not FINGERPRINT_RE.match(fingerprint):
+            raise ValueError(
+                f"{path}:{lineno}: fingerprint {fingerprint!r} must be "
+                f"<function>|<kind>:<name>|<signature>")
+        sites, values = 1, None
+        for opt in parts[3:]:
+            if opt.startswith("sites="):
+                try:
+                    sites = int(opt[len("sites="):])
+                except ValueError:
+                    sites = 0
+                if sites < 1:
+                    raise ValueError(
+                        f"{path}:{lineno}: sites= must be a positive integer")
+            elif opt.startswith("values="):
+                values = [v for v in opt[len("values="):].split(",") if v]
+                if not values:
+                    raise ValueError(
+                        f"{path}:{lineno}: values= must list at least one value")
+                if "{" not in tagname:
+                    raise ValueError(
+                        f"{path}:{lineno}: values= requires a {{expr}} template tagname")
+                for v in values:
+                    if not re.fullmatch(r"[a-z0-9_]+", v):
+                        raise ValueError(
+                            f"{path}:{lineno}: value {v!r} must match [a-z0-9_]+")
+            else:
+                raise ValueError(f"{path}:{lineno}: unknown option {opt!r}")
+        entries.append(AllowEntry(rule, reason.strip(), lineno, tagname=tagname,
+                                  fingerprint=fingerprint, sites=sites,
+                                  values=values))
     return entries
 
 
+def template_values(entry):
+    """Concrete names an entry's tagname stands for (template -> values)."""
+    if entry.values is None:
+        return [entry.tagname]
+    return [TEMPLATE_RE.sub(v, entry.tagname) for v in entry.values]
+
+
+def tag_matches(entry, tag):
+    return tag == entry.tagname or tag in template_values(entry)
+
+
+def match_v2(findings, entries):
+    """Multiset match of v2 entries against findings by fingerprint.
+
+    Each fingerprint group must balance: every ``sites`` slot is either a
+    tagged finding carrying the mapped tagname/template or an untagged
+    baseline site; surplus findings fail, surplus sites are stale.
+    Returns (failures, stale_entries, baseline_sites).
+    """
+    groups = {}
+    for e in entries:
+        groups.setdefault(e.fingerprint, []).append(e)
+    by_fp = {}
+    for fd in findings:
+        if fd.allowlistable and fd.fingerprint:
+            by_fp.setdefault(fd.fingerprint, []).append(fd)
+    failures = []
+    stale = []
+    stale_ids = set()
+    baseline = 0
+    for fp, ents in groups.items():
+        cap = [e.sites for e in ents]
+        fds = by_fp.get(fp, [])
+        for fd in fds:
+            if fd.tag is None:
+                continue
+            hit = None
+            for i, e in enumerate(ents):
+                if cap[i] > 0 and tag_matches(e, fd.tag):
+                    hit = i
+                    break
+            if hit is None:
+                failures.append(Finding(
+                    fd.path, fd.line, "tag-mismatch",
+                    f"tag {fd.tag!r} does not match the mapped tagname(s) "
+                    f"{', '.join(sorted({e.tagname for e in ents}))}",
+                    fd.match_text, False))
+            else:
+                cap[hit] -= 1
+        for fd in fds:
+            if fd.tag is not None:
+                continue
+            hit = None
+            for i in range(len(ents)):
+                if cap[i] > 0:
+                    hit = i
+                    break
+            if hit is None:
+                failures.append(fd)
+            else:
+                cap[hit] -= 1
+                baseline += 1
+        for i, e in enumerate(ents):
+            if cap[i] > 0:
+                stale.append(e)
+                stale_ids.add(id(e))
+            else:
+                e.used = True
+    mapped_fps = set(groups)
+    for fd in findings:
+        if not fd.allowlistable or not fd.fingerprint or fd.fingerprint in mapped_fps:
+            continue
+        if fd.tag is None:
+            continue
+        if "{" in fd.tag or fd.tag.startswith("<"):
+            failures.append(Finding(
+                fd.path, fd.line, "unmapped-site-tagged",
+                f"tagged site {fd.tag!r} has no v2 mapping; map its "
+                f"fingerprint {fd.fingerprint} in the allowlist",
+                fd.match_text, False))
+    for e in entries:
+        if not e.used and id(e) not in stale_ids:
+            stale.append(e)
+    return failures, stale, baseline
+
+
+def check_v2_names(entries, allow_path):
+    """tag-format/duplicate over template expansions.
+
+    A literal tagname is expected to equal the code literal it maps, so
+    only expansions of declared templates are checked for uniqueness:
+    a template must expand to distinct names.
+    """
+    findings = []
+    names = {}
+    for e in entries:
+        if e.values is None:
+            continue
+        for name in template_values(e):
+            if not TAGNAME_RE.match(name):
+                findings.append(Finding(
+                    str(allow_path), e.lineno, "tag-format",
+                    f"v2 tagname expansion {name!r} must match ^[a-z][a-z0-9_]*$",
+                    "", False))
+                continue
+            if name in names:
+                findings.append(Finding(
+                    str(allow_path), e.lineno, "duplicate-tag",
+                    f"v2 tagname expansion {name!r} already mapped at "
+                    f"{names[name]}", "", False))
+            else:
+                names[name] = f"{allow_path}:{e.lineno}"
+    return findings
+
+
 def match_allowlist(findings, entries):
-    """Pair allowlist entries with findings, one finding per entry.
+    """Pair v1 allowlist entries with findings, one finding per entry.
 
     Entries are grouped by (path, match) and processed most-specific
     first, so a precise entry claims its finding before a generic one.
@@ -592,19 +924,35 @@ def main(argv=None):
                   file=sys.stderr)
         return 2
 
-    failures, stale, overcoverage = match_allowlist(findings, entries)
+    v2_entries = [e for e in entries if e.tagname is not None]
+    v1_entries = [e for e in entries if e.tagname is None]
+    failures, stale, baseline = match_v2(findings, v2_entries)
+    failures.extend(check_v2_names(v2_entries, allow_path))
+    v2_fps = {e.fingerprint for e in v2_entries}
+    remaining = [fd for fd in findings
+                 if fd.fingerprint not in v2_fps and fd.rule != "tagged-site"]
+    v1_failures, v1_stale, overcoverage = match_allowlist(remaining, v1_entries)
+    failures.extend(v1_failures)
+    stale.extend(v1_stale)
     for fd in failures:
         print(f"{fd.path}:{fd.line}: {fd.rule}: {fd.message}")
     for e, count in overcoverage:
         print(f"{allow_path}:{e.lineno}: allowlist-overcoverage: {e.path}:{e.match} "
               f"matches {count} findings (one entry per site; split it)")
     for e in stale:
-        print(f"{allow_path}:{e.lineno}: stale-allowlist: {e.path}:{e.match} "
-              f"matches no finding (tag the site and delete the entry)")
+        if e.tagname is not None:
+            print(f"{allow_path}:{e.lineno}: stale-allowlist: {e.tagname} "
+                  f"{e.fingerprint} matches no surplus site "
+                  f"(retag the site and update the entry)")
+        else:
+            print(f"{allow_path}:{e.lineno}: stale-allowlist: {e.path}:{e.match} "
+                  f"matches no finding (tag the site and delete the entry)")
     allowlisted = sum(1 for e in entries if e.used)
+    tag_names = sum(len(template_values(e)) for e in v2_entries)
     print(f"{len(failures) + len(stale) + len(overcoverage)} violation(s): "
           f"{len(failures)} findings, {len(stale)} stale, "
-          f"{len(overcoverage)} over-coverage, {allowlisted} allowlisted")
+          f"{len(overcoverage)} over-coverage, {baseline} baseline sites, "
+          f"{len(entries)} entries ({allowlisted} allowlisted), {tag_names} tag names")
     return 1 if (failures or stale or overcoverage) else 0
 
 

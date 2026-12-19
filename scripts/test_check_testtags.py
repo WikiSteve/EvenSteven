@@ -66,14 +66,14 @@ fun F(go: () -> Unit) {
 """
 
 
-def run_fixture(src, allowlist="", files=None, with_registry=True):
+def run_fixture(src, allowlist="", files=None, with_registry=True, rel=REL):
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         tree = dict(DEFAULT_FILES) if with_registry else {}
         tree.update(files or {})
-        tree[REL] = src
-        for rel, text in tree.items():
-            f = root / rel
+        tree[rel] = src
+        for rel_path, text in tree.items():
+            f = root / rel_path
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text)
         allow = root / "scripts/testtag_allowlist.txt"
@@ -151,17 +151,35 @@ fun F(keys: List<Int>) {
     }
 }
 """
-        r = run_fixture(src)
+        allow = ("untagged-interactive dialpad_key_{key} "
+                 "F|call:Button|onClick={} values=0,1,2,3 # fixture\n")
+        r = run_fixture(src, allow)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_repeated_template_not_a_duplicate(self):
+    def test_undeclared_interpolation_fails(self):
         src = """\
-fun F(a: () -> Unit, b: () -> Unit) {
-    if (a != null) Button(onClick = a, modifier = Modifier.testTag("row_${a}")) { }
-    else Button(onClick = b, modifier = Modifier.testTag("row_${b}")) { }
+fun F(keys: List<Int>) {
+    for (key in keys) {
+        Button(onClick = {}, modifier = Modifier.testTag("dialpad_key_${key}")) { }
+    }
 }
 """
         r = run_fixture(src)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("unmapped-site-tagged", r.stdout)
+
+    def test_repeated_template_branches_with_sites_pass(self):
+        src = """\
+fun Key(a: () -> Unit, b: () -> Unit) {
+    when (a != null) {
+        true -> Box(Modifier.combinedClickable(onClick = a, onLongClick = b).testTag("key_${a}"))
+        else -> Box(Modifier.combinedClickable(onClick = a, onLongClick = b).testTag("key_${a}"))
+    }
+}
+"""
+        fp = "Key|mod:combinedClickable|onClick=a,onLongClick=b"
+        allow = f"untagged-interactive key_{{a}} {fp} sites=2 values=x,y # fixture\n"
+        r = run_fixture(src, allow)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_template_bad_static_part_fails(self):
@@ -252,6 +270,118 @@ fun F(a: () -> Unit, b: () -> Unit) {
         r = run_fixture(src, allow)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("allowlist-overcoverage", r.stdout)
+
+    # -- v2 allowlist: tagname + fingerprint multiset -------------------
+
+    def test_v2_untagged_site_mapped_passes(self):
+        fp = "F|call:Button|onClick=go"
+        allow = f"untagged-interactive contacts_permission_allow {fp} # fixture\n"
+        r = run_fixture(UNTAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 baseline sites", r.stdout)
+
+    def test_v2_moved_file_site_still_allowlisted_by_tagname(self):
+        fp = "F|call:Button|onClick=go"
+        allow = f"untagged-interactive contacts_permission_allow {fp} # fixture\n"
+        r1 = run_fixture(UNTAGGED_BUTTON, allow)
+        r2 = run_fixture(UNTAGGED_BUTTON, allow, rel=REL2)
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+
+    def test_v2_wrong_tag_literal_fails(self):
+        fp = "F|call:Button|onClick=go"
+        allow = f"untagged-interactive expected_tag {fp} # fixture\n"
+        r = run_fixture(TAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("tag-mismatch", r.stdout)
+
+    def test_v2_right_tag_literal_passes(self):
+        fp = "F|call:Button|onClick=go"
+        allow = f"untagged-interactive go_button {fp} # fixture\n"
+        r = run_fixture(TAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("0 stale", r.stdout)
+
+    def test_v2_stale_tagname_fails(self):
+        allow = ("untagged-interactive gone_tag "
+                 "NoSuchFun|call:Button|onClick=x # fixture\n")
+        r = run_fixture(TAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("stale-allowlist", r.stdout)
+        self.assertIn("gone_tag", r.stdout)
+
+    def test_v2_baseline_count_enforced(self):
+        src = """\
+fun F(a: () -> Unit) {
+    Button(onClick = a) { }
+    Button(onClick = a) { }
+}
+"""
+        fp = "F|call:Button|onClick=a"
+        one = f"untagged-interactive go_button {fp} # fixture\n"
+        two = one * 2
+        r1 = run_fixture(src, one)
+        self.assertEqual(r1.returncode, 1, r1.stdout + r1.stderr)
+        r2 = run_fixture(src, two)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("2 baseline sites", r2.stdout)
+
+    def test_v2_declared_sites_allows_branches(self):
+        src = """\
+fun Key(a: () -> Unit, b: () -> Unit) {
+    when (a != null) {
+        true -> Box(Modifier.combinedClickable(onClick = a, onLongClick = b))
+        false -> Box(Modifier.combinedClickable(onClick = a, onLongClick = b))
+        else -> Box(Modifier.combinedClickable(onClick = a, onLongClick = b))
+    }
+}
+"""
+        fp = "Key|mod:combinedClickable|onClick=a,onLongClick=b"
+        three = f"untagged-interactive keypad{{x}} {fp} sites=3 values=0,1 # fixture\n"
+        two = f"untagged-interactive keypad{{x}} {fp} sites=2 values=0,1 # fixture\n"
+        r1 = run_fixture(src, three)
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        r2 = run_fixture(src, two)
+        self.assertEqual(r2.returncode, 1, r2.stdout + r2.stderr)
+
+    def test_v2_allowlist_tagname_format_exits_2(self):
+        allow = ("untagged-interactive Dialpad_Key "
+                 "F|call:Button|onClick=go # fixture\n")
+        r = run_fixture(UNTAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_v2_duplicate_expansion_fails(self):
+        allow = ("untagged-interactive key_{x} "
+                 "F|call:Button|onClick=go values=dup # fixture\n"
+                 "untagged-interactive key_{y} "
+                 "Other|call:Button|onClick=x values=dup # fixture\n")
+        r = run_fixture(UNTAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("duplicate-tag", r.stdout)
+
+    def test_v2_registry_entry_does_not_hide_registry(self):
+        shared = """\
+fun SettingsSwitchRow(testTag: String? = null) {
+    Switch(checked = true, modifier = Modifier.testTag(testTag ?: "row_tag"))
+    Switch(checked = false)
+}
+"""
+        allow = ("untagged-interactive row_tag "
+                 "SettingsSwitchRow|call:Switch|checked=false # fixture\n")
+        r = run_fixture(TAGGED_BUTTON, allow, files={SHARED: shared})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("registry-untagged", r.stdout)
+
+    def test_v2_unknown_option_exits_2(self):
+        allow = ("untagged-interactive go_button "
+                 "F|call:Button|onClick=go colour=red # fixture\n")
+        r = run_fixture(UNTAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_v2_malformed_fingerprint_exits_2(self):
+        allow = "untagged-interactive go_button not-a-fingerprint # fixture\n"
+        r = run_fixture(UNTAGGED_BUTTON, allow)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_missing_registry_file_exits_2(self):
         r = run_fixture(TAGGED_BUTTON, with_registry=False)
