@@ -1467,6 +1467,36 @@ class InCallRegressionTest {
     }
 
     @Test
+    fun controlsStayVisibleWhileKeypadOpenOrCallHeld() {
+        // ccpump defect on #636: the deck must not hide (and strand the
+        // keypad close control / Resume tile) while a mode is active.
+        assertTrue(InCallLogic.autoHideSuppressedByMode(keypadVisible = true, callOnHold = false))
+        assertTrue(InCallLogic.autoHideSuppressedByMode(keypadVisible = false, callOnHold = true))
+        assertFalse(InCallLogic.autoHideSuppressedByMode(keypadVisible = false, callOnHold = false))
+        // Even with the idle timer expired, an open keypad or a held call
+        // keeps the panel composed on a video stage.
+        assertTrue(
+            InCallLogic.controlsPanelVisible(
+                showVideoStage = true, a11yEnabled = false, controlsVisible = false,
+                keypadVisible = true
+            )
+        )
+        assertTrue(
+            InCallLogic.controlsPanelVisible(
+                showVideoStage = true, a11yEnabled = false, controlsVisible = false,
+                callOnHold = true
+            )
+        )
+        // Both modes closed: the timer hides the deck again.
+        assertFalse(
+            InCallLogic.controlsPanelVisible(
+                showVideoStage = true, a11yEnabled = false, controlsVisible = false,
+                keypadVisible = false, callOnHold = false
+            )
+        )
+    }
+
+    @Test
     fun remoteVideoSurfaceFollowsNegotiatedVideoAndHold() {
         // Issue #631 table: remote video on/off x hold on/off x recvonly.
         // recvonly is the row with local video off and remote video on; the

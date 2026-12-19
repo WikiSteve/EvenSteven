@@ -175,6 +175,15 @@ fun autoHideEligible(showVideoStage: Boolean, a11yEnabled: Boolean): Boolean =
     showVideoStage && !a11yEnabled
 
 /**
+ * Modes that must keep the control deck composed (ccpump defect on #636):
+ * an open DTMF keypad (its tile is the only close control) and a held call
+ * (the Resume tile is the only way back). Hiding either traps the UI state
+ * even though a stage tap recovers it.
+ */
+fun autoHideSuppressedByMode(keypadVisible: Boolean, callOnHold: Boolean): Boolean =
+    keypadVisible || callOnHold
+
+/**
  * Effective visibility of the auto-hideable part of the control deck
  * (everything except the always-visible mute and hangup). Outside an
  * auto-hide-eligible call the deck is always shown; on an eligible one it
@@ -183,8 +192,12 @@ fun autoHideEligible(showVideoStage: Boolean, a11yEnabled: Boolean): Boolean =
 fun controlsPanelVisible(
     showVideoStage: Boolean,
     a11yEnabled: Boolean,
-    controlsVisible: Boolean
-): Boolean = !autoHideEligible(showVideoStage, a11yEnabled) || controlsVisible
+    controlsVisible: Boolean,
+    keypadVisible: Boolean = false,
+    callOnHold: Boolean = false
+): Boolean = !autoHideEligible(showVideoStage, a11yEnabled) ||
+    controlsVisible ||
+    autoHideSuppressedByMode(keypadVisible, callOnHold)
 
 // ---------------------------------------------------------------------------
 // Avatar
@@ -833,16 +846,23 @@ object InCallLogic {
     fun autoHideEligible(showVideoStage: Boolean, a11yEnabled: Boolean): Boolean =
         org.evensteven.phone.ui.incall.autoHideEligible(showVideoStage, a11yEnabled)
 
+    fun autoHideSuppressedByMode(keypadVisible: Boolean, callOnHold: Boolean): Boolean =
+        org.evensteven.phone.ui.incall.autoHideSuppressedByMode(keypadVisible, callOnHold)
+
     /** Delegates to the top-level [controlsPanelVisible] (media slice). */
     fun controlsPanelVisible(
         showVideoStage: Boolean,
         a11yEnabled: Boolean,
-        controlsVisible: Boolean
+        controlsVisible: Boolean,
+        keypadVisible: Boolean = false,
+        callOnHold: Boolean = false
     ): Boolean =
         org.evensteven.phone.ui.incall.controlsPanelVisible(
             showVideoStage = showVideoStage,
             a11yEnabled = a11yEnabled,
-            controlsVisible = controlsVisible
+            controlsVisible = controlsVisible,
+            keypadVisible = keypadVisible,
+            callOnHold = callOnHold
         )
 
     /** Secondary/held-call banner is shown exactly when a secondary call exists. */

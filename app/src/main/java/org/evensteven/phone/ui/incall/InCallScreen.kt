@@ -235,9 +235,14 @@ internal fun PixelInCallScreen(
         controlsVisible = true
         controlsInteraction += 1L
     }
-    val controlsShown = InCallLogic.controlsPanelVisible(showVideoStage, a11yEnabled, controlsVisible)
-    LaunchedEffect(showVideoStage, a11yEnabled, controlsInteraction) {
-        if (InCallLogic.autoHideEligible(showVideoStage, a11yEnabled)) {
+    val controlsShown = InCallLogic.controlsPanelVisible(
+        showVideoStage, a11yEnabled, controlsVisible,
+        keypadVisible = keypadVisible, callOnHold = call.isOnHold
+    )
+    LaunchedEffect(showVideoStage, a11yEnabled, controlsInteraction, keypadVisible, call.isOnHold) {
+        if (InCallLogic.autoHideEligible(showVideoStage, a11yEnabled) &&
+            !InCallLogic.autoHideSuppressedByMode(keypadVisible, call.isOnHold)
+        ) {
             controlsVisible = true
             delay(CONTROLS_AUTO_HIDE_MS)
             controlsVisible = false
