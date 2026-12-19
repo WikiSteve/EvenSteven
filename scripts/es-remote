@@ -990,8 +990,9 @@ def resolve_named_device(name: str, *, force: bool, for_conformance: bool, timeo
             raise DeviceResolutionError(f"rtl entry {canonical!r} missing hostport")
         _validate_hostport(hostport)
         _run_cmd(["adb", "connect", hostport], timeout=10)
-        host, port = parse_tailnet_target(hostport, DEFAULT_DEVICE_PORT)
-        sess = DeviceSession(name=canonical, kind="rtl", serial=hostport, host=host, port=port)
+        # RTL bridge is an adb endpoint, NOT a direct TCP API endpoint:
+        # serial-mode session so requests go through adb forward.
+        sess = DeviceSession(name=canonical, kind="rtl", serial=hostport)
         return sess, dict(entry)
 
     raise DeviceResolutionError(f"unsupported device kind {kind!r} for {canonical!r}")
