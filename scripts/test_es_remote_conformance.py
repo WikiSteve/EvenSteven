@@ -44,6 +44,7 @@ import threading
 import time
 import types
 import unittest
+import uuid
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -457,6 +458,45 @@ class TestNormalizeResponseBytes(unittest.TestCase):
             RUNNER.normalize_response_bytes(second),
         )
 
+    def test_raw_normalization_strips_request_id_and_captured_at(self):
+        first = b'{"v":1,"requestId":"aaa","result":{"capturedAtMs":111,"active":true}}'
+        second = b'{"v":1,"requestId":"bbb","result":{"capturedAtMs":222,"active":true}}'
+        self.assertEqual(
+            RUNNER.normalize_raw_response_text(first),
+            RUNNER.normalize_raw_response_text(second),
+        )
+
+    def test_raw_normalization_keeps_real_differences_and_key_order(self):
+        base = b'{"v":1,"requestId":"aaa","result":{"active":true}}'
+        value_diff = b'{"v":1,"requestId":"aaa","result":{"active":false}}'
+        order_diff = b'{"requestId":"aaa","v":1,"result":{"active":true}}'
+        self.assertNotEqual(
+            RUNNER.normalize_raw_response_text(base),
+            RUNNER.normalize_raw_response_text(value_diff),
+        )
+        # Deliberately textual: key order is a real raw-byte difference.
+        self.assertNotEqual(
+            RUNNER.normalize_raw_response_text(base),
+            RUNNER.normalize_raw_response_text(order_diff),
+        )
+
+    def test_response_screen_from_result_or_error(self):
+        self.assertEqual(
+            RUNNER.response_screen({"result": {"screen": "main"}}), "main"
+        )
+        self.assertEqual(
+            RUNNER.response_screen(
+                {"error": {"code": "X", "message": "m", "screen": "call"}}
+            ),
+            "call",
+        )
+        self.assertIsNone(
+            RUNNER.response_screen(
+                {"error": {"code": "X", "message": "m"}}
+            )
+        )
+        self.assertIsNone(RUNNER.response_screen(None))
+
 
 # ---------------------------------------------------------------------------
 # frame_payload / Conn over a socketpair with chunked writes
@@ -621,6 +661,83 @@ class TestFrameAndConnSocketpair(unittest.TestCase):
         finally:
             first.close()
             second.close()
+
+
+# ---------------------------------------------------------------------------
+# Schema module/path resolution (real remote_api_schema + api-schema.json)
+# ---------------------------------------------------------------------------
+
+class SchemaModuleResolution(unittest.TestCase):
+    def _assert_real(self, schema_path):
+        validator, info = RUNNER.load_schema_module(schema_path)
+        self.assertIsNotNone(validator, info)
+        self.assertIsInstance(validator, RUNNER.ExternalValidator)
+        self.assertEqual(info["api"], "SchemaValidator")
+        self.assertTrue(
+            info["modulePath"].endswith(os.path.join("scripts", "remote_api_schema.py")),
+            info["modulePath"],
+        )
+        self.assertTrue(
+            info["schemaPath"].endswith(
+                os.path.join("docs", "remote-api", "api-schema.json")
+            ),
+            info["schemaPath"],
+        )
+        good = {"v": 1, "requestId": str(uuid.uuid4()), "result": {}}
+        self.assertEqual(validator.validate(good, "wireResponse"), [])
+        bad = {"v": 1, "requestId": "req-1", "result": {}}
+        self.assertTrue(validator.validate(bad, "wireResponse"))
+
+    def test_default_when_schema_omitted(self):
+        self._assert_real(None)
+
+    def test_accepts_api_schema_json_path(self):
+        self._assert_real(
+            os.path.join(REPO_ROOT, "docs", "remote-api", "api-schema.json")
+        )
+
+    def test_accepts_directory(self):
+        self._assert_real(REPO_ROOT)
+
+    def test_accepts_schema_module_path(self):
+        self._assert_real(os.path.join(HERE, "remote_api_schema.py"))
+
+    def test_directory_with_only_api_schema_json(self):
+        with tempfile.TemporaryDirectory() as td:
+            with open(
+                os.path.join(REPO_ROOT, "docs", "remote-api", "api-schema.json"),
+                encoding="utf-8",
+            ) as f:
+                doc = json.load(f)
+            schema_copy = os.path.join(td, "api-schema.json")
+            with open(schema_copy, "w", encoding="utf-8") as f:
+                json.dump(doc, f)
+            validator, info = RUNNER.load_schema_module(td)
+            self.assertIsInstance(validator, RUNNER.ExternalValidator, info)
+            self.assertEqual(info["schemaPath"], schema_copy)
+
+    def test_missing_path_is_reported_not_raised(self):
+        validator, info = RUNNER.load_schema_module("/nonexistent/schema-dir")
+        self.assertIsNone(validator)
+        self.assertIn("does not exist", info["error"])
+
+
+class LegacyStubValidatorSupport(unittest.TestCase):
+    def test_stub_module_level_validate_still_supported(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "remote_api_schema.py")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(STUB_SCHEMA_SOURCE)
+            mod, info = RUNNER.load_schema_module(path)
+            self.assertIsNotNone(mod, info)
+            self.assertEqual(info["api"], "module.validate")
+            self.assertIn("legacy", info["error"])
+            ok, detail = RUNNER.external_validate(
+                mod, {"v": 1, "requestId": "any", "result": {}}, "wireResponse"
+            )
+            self.assertTrue(ok, detail)
+            ok, _detail = RUNNER.external_validate(mod, {"v": 2}, "wireResponse")
+            self.assertFalse(ok)
 
 
 # ---------------------------------------------------------------------------
@@ -900,10 +1017,21 @@ class FakeServer:
             self.dispatch_counts["session.status"] += 1
             return dict(SESSION_STATUS_RESULT)
         if action == "seen.get":
-            # Minimal result; capturedAtMs is the only volatile field and the
-            # runner's normalize_response_bytes zeroes it.
+            # Minimal result that validates against the real seenTree schema
+            # (required: v/revision/screen/dialogStack/nodes/call/accounts).
+            # capturedAtMs is the only volatile field; the runner's
+            # normalize_response_bytes/normalize_raw_response_text strip it.
             self.dispatch_counts["seen.get"] += 1
-            return {"capturedAtMs": int(time.time() * 1000)}
+            return {
+                "v": 1,
+                "revision": "fake-rev-1",
+                "screen": "main",
+                "dialogStack": [],
+                "nodes": [],
+                "call": {},
+                "accounts": [],
+                "capturedAtMs": int(time.time() * 1000),
+            }
         if action == "dial":
             self.dispatch_counts["dial"] += 1
             return {"dialed": True, "targetNumber": envelope.get("targetNumber") or ""}
@@ -1244,14 +1372,17 @@ class FakeServerTest(unittest.TestCase):
             {"active", "controllerLabel", "transport", "idleTimeoutSec"},
         )
 
-    def test_seen_get_minimal_result(self):
+    def test_seen_get_result_is_valid_seen_tree(self):
         obj, _ = self._request(
-            "seen.get", request_id="rid-seen-%d" % os.getpid()
+            "seen.get", request_id=str(uuid.uuid4())
         )
         self.assertIn("result", obj)
         result = obj["result"]
         self.assertIsInstance(result, dict)
-        self.assertEqual(set(result.keys()), {"capturedAtMs"})
+        for required in ("v", "revision", "screen", "dialogStack", "nodes",
+                         "call", "accounts"):
+            self.assertIn(required, result)
+        self.assertEqual(result["v"], 1)
         self.assertIsInstance(result["capturedAtMs"], int)
 
     # -- oversize / partial frames ------------------------------------------
@@ -1383,9 +1514,7 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
                 f,
             )
 
-        cls.schema_path = os.path.join(cls.tmpdir, "remote_api_schema.py")
-        with open(cls.schema_path, "w", encoding="utf-8") as f:
-            f.write(STUB_SCHEMA_SOURCE)
+        cls.schema_path = os.path.join(HERE, "remote_api_schema.py")
 
         # Exercise the real key loader (seedHex + publicKeyBase64Url).
         cls.loaded_key = RUNNER.load_key_file(cls.key_path)
@@ -1416,20 +1545,11 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
         )
         cls.args._mode = "host"  # main() sets this; run_battery reads it
 
-        # Load the same stub schema file the CLI uses, so the in-process
-        # battery exercises the runner's external schema path too (instead of
-        # the "module absent" SKIP path for s1/s2/s3).
-        spec = importlib.util.spec_from_file_location(
-            "remote_api_schema_external_e2e", cls.schema_path
-        )
-        schema_mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(schema_mod)
-        schema_info = {
-            "requested": cls.schema_path,
-            "loaded": True,
-            "path": cls.schema_path,
-            "error": None,
-        }
+        # Load through the runner's own resolver: this is the REAL
+        # remote_api_schema.py (SchemaValidator API), with api-schema.json
+        # found under docs/remote-api/ relative to the repo root.
+        schema_mod, schema_info = RUNNER.load_schema_module(cls.schema_path)
+        assert schema_mod is not None, schema_info
 
         cls.result = RUNNER.run_battery(
             "127.0.0.1",
@@ -1446,14 +1566,26 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
             [c for c in self.result["cases"] if c["status"] == "fail"],
         ))
         skip_ids = [c["id"] for c in self.result["cases"] if c["status"] == "skip"]
-        self.assertEqual(skip_ids, ["p"], "unexpected skips: %r" % skip_ids)
-        expected_pass = {cid for cid, _cat, _name, _fn in RUNNER.REGISTRY} - {"p"}
+        device_skip_ids = [
+            cid for cid, _cat, _name, _fn in RUNNER.REGISTRY if cid.startswith("w6")
+        ]
+        self.assertEqual(
+            skip_ids, ["p"] + device_skip_ids, "unexpected skips: %r" % skip_ids
+        )
+        expected_pass = {
+            cid for cid, _cat, _name, _fn in RUNNER.REGISTRY
+        } - {"p"} - set(device_skip_ids)
         actual_pass = {c["id"] for c in self.result["cases"] if c["status"] == "pass"}
         self.assertEqual(actual_pass, expected_pass)
-        # The single SKIP must be the documented disabled-marker case.
+        # The non-device SKIP must be the documented disabled-marker case.
         skip_case = next(c for c in self.result["cases"] if c["id"] == "p")
         self.assertIn("disabled", skip_case["detail"].lower())
         self.assertEqual(skip_case["category"], 4)
+        # Device-only skips name the W6 harness requirement and send nothing.
+        for cid in device_skip_ids:
+            case = next(c for c in self.result["cases"] if c["id"] == cid)
+            self.assertIn("W6 device harness", case["detail"])
+            self.assertIsNone(case["requestId"])
 
     def test_summary_counts_consistent(self):
         result = self.result
@@ -1467,7 +1599,8 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
         self.assertEqual(summary["pass"], counted.get("pass", 0))
         self.assertEqual(summary["fail"], counted.get("fail", 0))
         self.assertEqual(summary["skip"], counted.get("skip", 0))
-        self.assertEqual(summary["total"], 21)
+        self.assertEqual(summary["total"], len(RUNNER.REGISTRY))
+        self.assertEqual(summary["total"], 29)
 
     def test_json_result_structure_keys(self):
         result = self.result
@@ -1506,8 +1639,11 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
             "status",
             "detail",
             "durationMs",
+            "requestId",
+            "errorCode",
+            "screen",
         }
-        self.assertEqual(len(result["cases"]), 21)
+        self.assertEqual(len(result["cases"]), len(RUNNER.REGISTRY))
         for case in result["cases"]:
             self.assertEqual(set(case), required_case_keys, case["id"])
             self.assertIn(case["status"], ("pass", "fail", "skip"))
@@ -1516,14 +1652,24 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
             self.assertGreaterEqual(case["durationMs"], 0)
             self.assertIn(case["category"], (1, 4, 6))
 
-        # Latency summary from case d1 (session.status repeats).
+        # Latency summaries from BOTH determinism cases (d1 and d2).
         latency = result["latency"]
         self.assertIsNotNone(latency)
-        self.assertEqual(latency["action"], "session.status")
-        self.assertEqual(latency["samples"], 50)
-        self.assertIn("p50Ms", latency)
-        self.assertIn("p95Ms", latency)
-        self.assertIn("nearest-rank", latency["method"])
+        self.assertEqual(set(latency), {"d1", "d2"})
+        self.assertEqual(latency["d1"]["action"], "session.status")
+        self.assertEqual(latency["d1"]["samples"], 50)
+        self.assertEqual(latency["d2"]["action"], "seen.get")
+        self.assertEqual(latency["d2"]["samples"], 50)
+        for entry in latency.values():
+            self.assertIn("p50Ms", entry)
+            self.assertIn("p95Ms", entry)
+            self.assertIn("nearest-rank", entry["method"])
+        self.assertEqual(
+            result["schema"]["info"]["api"], "SchemaValidator"
+        )
+        self.assertTrue(
+            result["schema"]["info"]["schemaPath"].endswith("api-schema.json")
+        )
 
     def test_markdown_contains_target_and_pass_rows(self):
         markdown = RUNNER.render_markdown(self.result)
@@ -1543,6 +1689,8 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
         self.assertEqual(pass_rows, self.result["summary"]["pass"])
         self.assertIn("| SKIP |", markdown)
         self.assertIn("p robust.disabled-marker-skip", markdown)
+        self.assertIn("| requestId | errorCode | screen | detail |", markdown)
+        self.assertIn("w6a device.restart-mid-request-no-double-action", markdown)
 
     def test_determinism_cases_pass_with_normalization(self):
         by_id = {c["id"]: c for c in self.result["cases"]}
@@ -1555,9 +1703,208 @@ class EndToEndBatteryAgainstFake(unittest.TestCase):
         by_id = {c["id"]: c for c in self.result["cases"]}
         for cid in (
             "a", "b", "c", "d", "e", "f", "g", "h", "i",
-            "j", "k", "l", "m", "n", "o",
+            "j", "k", "l", "m", "n", "o", "q", "r", "u", "v",
         ):
             self.assertEqual(by_id[cid]["status"], "pass", cid)
+
+    def test_schema_cases_pass_with_real_validator(self):
+        by_id = {c["id"]: c for c in self.result["cases"]}
+        for cid in ("s1", "s2", "s3"):
+            self.assertEqual(
+                by_id[cid]["status"], "pass", (cid, by_id[cid]["detail"])
+            )
+            self.assertIn("external validate", by_id[cid]["detail"])
+        self.assertEqual(self.result["schema"]["info"]["api"], "SchemaValidator")
+
+    def test_request_ids_are_uuid4_everywhere(self):
+        seen = 0
+        for case in self.result["cases"]:
+            rid = case["requestId"]
+            if rid is None:
+                continue
+            parsed = uuid.UUID(rid)  # raises if not a uuid
+            self.assertEqual(parsed.version, 4, (case["id"], rid))
+            seen += 1
+        self.assertGreater(seen, 0)
+
+    def test_traceability_fields_recorded(self):
+        by_id = {c["id"]: c for c in self.result["cases"]}
+        for case in self.result["cases"]:
+            self.assertIn("requestId", case)
+            self.assertIn("errorCode", case)
+            self.assertIn("screen", case)
+            if case["errorCode"] is not None:
+                self.assertIn(case["errorCode"], RUNNER.ERROR_CODES)
+            if case["id"] in ("s2", "d2"):
+                # seen.get results carry a screen in the (now valid) seenTree.
+                self.assertEqual(case["screen"], "main")
+            else:
+                # No other fake response carries a screen value.
+                self.assertIsNone(case["screen"], case["id"])
+        self.assertEqual(by_id["c"]["errorCode"], "AUTH_REFUSED")
+        self.assertEqual(by_id["a"]["errorCode"], "INVALID_PAYLOAD")
+        self.assertEqual(by_id["b"]["errorCode"], "INVALID_PAYLOAD")
+        self.assertIsNone(by_id["p"]["requestId"])
+        for cid in ("w6a", "w6b", "w6c", "w6d"):
+            self.assertIsNone(by_id[cid]["requestId"])
+            self.assertIsNone(by_id[cid]["errorCode"])
+
+
+
+class _ScriptedConn:
+    """Minimal Conn double: returns one scripted response, records sends."""
+
+    def __init__(self, response=None):
+        self.response = response
+        self.sent = []
+
+    def send_raw(self, data):
+        self.sent.append(data)
+
+    def send_frame(self, payload):
+        self.sent.append(payload)
+
+    def try_recv_frame(self, max_len=None):
+        return self.response
+
+    def recv_frame(self, max_len=None):
+        if self.response is None:
+            raise RUNNER.ConnClosed("scripted close")
+        return self.response
+
+    def close(self):
+        pass
+
+
+def _ctx_for_scripted(conn, schema_mod=None):
+    args = RUNNER.build_arg_parser().parse_args([
+        "--target", "scripted",
+        "--host", "127.0.0.1",
+        "--port", "1",
+        "--key", "unused",
+        "--out", "/tmp/out.json",
+        "--markdown", "/tmp/out.md",
+        "--seen-repeat", "1",
+        "--timeout", "1",
+    ])
+    ctx = RUNNER.Ctx(
+        "127.0.0.1", 1, {"keyId": "k", "seed": bytes(32)}, schema_mod, {}, args
+    )
+    ctx.connect = lambda: conn
+    ctx.assert_alive = lambda: (True, "scripted alive")
+    return ctx
+
+
+def _success_response_payload():
+    # Conn.recv_frame returns the frame PAYLOAD; the scripted double does too.
+    return json.dumps(
+        {"v": 1, "requestId": str(uuid.uuid4()), "result": {"active": True}}
+    ).encode("utf-8")
+
+
+def _error_response_payload(code):
+    return json.dumps(
+        {"v": 1, "requestId": None, "error": {"code": code, "message": "m"}}
+    ).encode("utf-8")
+
+
+class CaseTighteningRules(unittest.TestCase):
+    """a/b/k must FAIL on a success result, PASS only on error/close."""
+
+    def test_case_a_fails_on_success_result(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(_success_response_payload()))
+        status, detail = RUNNER.case_a(ctx)
+        self.assertEqual(status, "fail")
+        self.assertIn("success result", detail)
+
+    def test_case_b_fails_on_success_result(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(_success_response_payload()))
+        status, detail = RUNNER.case_b(ctx)
+        self.assertEqual(status, "fail")
+        self.assertIn("success result", detail)
+
+    def test_case_a_passes_on_invalid_payload(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(_error_response_payload("INVALID_PAYLOAD")))
+        status, detail = RUNNER.case_a(ctx)
+        self.assertEqual(status, "pass", detail)
+
+    def test_case_a_passes_on_close(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(None))
+        status, detail = RUNNER.case_a(ctx)
+        self.assertEqual(status, "pass", detail)
+
+    def test_case_a_fails_on_other_error_code(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(_error_response_payload("AUTH_REFUSED")))
+        status, detail = RUNNER.case_a(ctx)
+        self.assertEqual(status, "fail")
+        self.assertIn("INVALID_PAYLOAD", detail)
+
+    def test_case_k_fails_on_success_result(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(_success_response_payload()))
+        status, detail = RUNNER.case_k(ctx)
+        self.assertEqual(status, "fail")
+        self.assertIn("normal result", detail)
+
+    def test_case_k_passes_on_close(self):
+        ctx = _ctx_for_scripted(_ScriptedConn(None))
+        status, detail = RUNNER.case_k(ctx)
+        self.assertEqual(status, "pass", detail)
+
+
+class EveryResponseValidation(unittest.TestCase):
+    """A schema-invalid response from the fake must turn its case into FAIL."""
+
+    def test_extra_top_level_key_makes_battery_case_fail(self):
+        seed = bytes(range(32))
+        key = {
+            "keyId": "test-key",
+            "label": "mutated-fake",
+            "seed": seed,
+            "publicKey": RUNNER.ed25519_public_from_seed(seed),
+        }
+        server = FakeServer(RUNNER, key).start()
+        self.addCleanup(server.stop)
+
+        def bad_result_response(request_id, result):
+            obj = {
+                "v": 1,
+                "requestId": request_id,
+                "result": result,
+                "unexpectedExtra": True,
+            }
+            return json.dumps(obj, separators=(",", ":")).encode("utf-8")
+
+        server._result_response = bad_result_response
+
+        with tempfile.TemporaryDirectory() as td:
+            args = RUNNER.build_arg_parser().parse_args([
+                "--target", "mutated",
+                "--host", "127.0.0.1",
+                "--port", str(server.port),
+                "--key", "unused-in-run_battery",
+                "--schema", os.path.join(HERE, "remote_api_schema.py"),
+                "--out", os.path.join(td, "out.json"),
+                "--markdown", os.path.join(td, "out.md"),
+                "--seen-repeat", "3",
+                "--timeout", "5",
+                "--allow-emergency-probe",
+            ])
+            args._mode = "host"
+            validator, info = RUNNER.load_schema_module(args.schema)
+            self.assertIsNotNone(validator, info)
+            result = RUNNER.run_battery(
+                "127.0.0.1", server.port, key, validator, info, args
+            )
+
+        by_id = {c["id"]: c for c in result["cases"]}
+        self.assertEqual(by_id["s1"]["status"], "fail", by_id["s1"])
+        self.assertIn("unexpectedExtra", by_id["s1"]["detail"])
+        self.assertIn("additional property", by_id["s1"]["detail"])
+        # session.status is also used by the liveness/robustness checks, so
+        # those cases fail too - proving validation applies to ALL responses,
+        # not only the s1-s3 schema cases.
+        self.assertEqual(by_id["n"]["status"], "fail", by_id["n"])
+        self.assertIn("unexpectedExtra", by_id["n"]["detail"])
 
 
 class RunnerCliInProcessAgainstFake(unittest.TestCase):
@@ -1592,9 +1939,7 @@ class RunnerCliInProcessAgainstFake(unittest.TestCase):
                 },
                 f,
             )
-        cls.schema_path = os.path.join(cls.tmpdir, "remote_api_schema.py")
-        with open(cls.schema_path, "w", encoding="utf-8") as f:
-            f.write(STUB_SCHEMA_SOURCE)
+        cls.schema_path = os.path.join(HERE, "remote_api_schema.py")
         cls.out_path = os.path.join(cls.tmpdir, "cli.json")
         cls.md_path = os.path.join(cls.tmpdir, "cli.md")
 
@@ -1632,11 +1977,12 @@ class RunnerCliInProcessAgainstFake(unittest.TestCase):
 
         with open(self.out_path, encoding="utf-8") as f:
             result = json.load(f)
-        self.assertEqual(result["summary"]["total"], 21)
+        self.assertEqual(result["summary"]["total"], 29)
         self.assertEqual(result["summary"]["fail"], 0)
-        self.assertEqual(result["summary"]["skip"], 1)
+        self.assertEqual(result["summary"]["skip"], 5)
         self.assertEqual(
-            {c["id"] for c in result["cases"] if c["status"] == "skip"}, {"p"}
+            {c["id"] for c in result["cases"] if c["status"] == "skip"},
+            {"p", "w6a", "w6b", "w6c", "w6d"},
         )
         self.assertEqual(result["target"], "fake-cli")
 

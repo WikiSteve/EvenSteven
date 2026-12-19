@@ -7,13 +7,16 @@ transport (loopback TCP via --host/--port, or over `adb forward` via
 
 Battery categories
 ------------------
-  cat 1  SCHEMA       wireResponse / errorBody / sessionStatus validation.
-                     Uses scripts/remote_api_schema.py validate() when the
-                     optional module is importable (--schema PATH or soft
-                     import).  When that module/file is absent the formal
-                     external schema checks are recorded SKIP (not FAIL);
-                     built-in structural parsing still runs for the runner's
-                     own error-code/determinism logic.
+  cat 1  SCHEMA       wireResponse / errorBody / sessionStatus / seenTree
+                     validation.  Uses the real
+                     scripts/remote_api_schema.py API
+                     (load_schema + SchemaValidator) when available
+                     (--schema PATH or the checkout default
+                     docs/remote-api/api-schema.json).  When the module or
+                     schema file is absent the formal external schema checks
+                     are recorded SKIP (not FAIL); built-in structural parsing
+                     still runs for the runner's own error-code/determinism
+                     logic.
   cat 4  ROBUSTNESS   malformed/garbage frames, auth, skew, replay, idempotency,
                      oversize, partial frames, concurrency, emergency block,
                      disabled-marker (client-side SKIP).
@@ -51,12 +54,14 @@ import importlib.util
 import json
 import math
 import os
+import re
 import socket
 import struct
 import subprocess
 import sys
 import threading
 import time
+import uuid
 
 # ===========================================================================
 # Ed25519 (RFC 8032) - pure Python, hashlib.sha512 only.
@@ -423,6 +428,14 @@ def _unique(prefix: str) -> str:
     return "%s-%d-%d-%04d" % (prefix, os.getpid(), _now_ms(), n)
 
 
+def _new_request_id() -> str:
+    """Fresh requestId.  The wire schema (wireResponse.requestId) is format
+    uuid, so every requestId the runner sends must be a UUID - never the
+    human-readable _unique() form (which is still fine for nonces/key ids).
+    """
+    return str(uuid.uuid4())
+
+
 def build_signed_envelope(
     key: dict,
     action: str,
@@ -437,7 +450,7 @@ def build_signed_envelope(
 ) -> dict:
     """Build an ordered, signed envelope dict ready for JSON encoding."""
     ts = _now_ms() if timestamp_ms is None else timestamp_ms
-    rid = request_id if request_id is not None else _unique("req")
+    rid = request_id if request_id is not None else _new_request_id()
     nnc = nonce if nonce is not None else _unique("nonce")
     kid = key_id_override if key_id_override is not None else key["keyId"]
 
@@ -596,6 +609,22 @@ def response_is_result(obj):
     return isinstance(obj, dict) and "result" in obj and "error" not in obj
 
 
+def response_screen(obj):
+    """The 'screen' value carried by a result or error body, else None.
+
+    The current errorBody definition has no screen field, so an error
+    response honestly records None even though a future server version
+    might add one.
+    """
+    if not isinstance(obj, dict):
+        return None
+    for holder_name in ("result", "error"):
+        holder = obj.get(holder_name)
+        if isinstance(holder, dict) and "screen" in holder:
+            return holder.get("screen")
+    return None
+
+
 def normalize_obj(o):
     """Recursively replace requestId and timestamp-ish fields with constants.
 
@@ -636,6 +665,24 @@ def normalize_response_bytes(raw: bytes) -> str:
     return json.dumps(
         normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )
+
+
+_RAW_REQUEST_ID_RE = re.compile(r'("requestId"\s*:\s*")[^"]*(")')
+_RAW_CAPTURED_AT_RE = re.compile(r'("capturedAtMs"\s*:\s*)-?\d+')
+
+
+def normalize_raw_response_text(raw: bytes) -> str:
+    """Textual normalization for the determinism raw-byte comparison.
+
+    Strips only the wire fields that legitimately vary between two fresh
+    requests: requestId string values and capturedAtMs numbers.  Everything
+    else (key order, whitespace, other values) is preserved, so a structural
+    difference that JSON normalization might mask is still caught.
+    """
+    text = raw.decode("utf-8", errors="backslashreplace")
+    text = _RAW_REQUEST_ID_RE.sub(r"\1<REQUEST_ID>\2", text)
+    text = _RAW_CAPTURED_AT_RE.sub(r"\1<CAPTURED_AT>", text)
+    return text
 
 
 def percentile_nearest_rank(sorted_values, p: float):
@@ -724,59 +771,205 @@ def validate_error_body(obj, expected_code=None) -> list:
 
 
 # ===========================================================================
-# Optional external schema module (scripts/remote_api_schema.py validate())
+# External schema integration (scripts/remote_api_schema.py)
+#
+# The real module exposes:
+#     load_schema(path) -> dict
+#     SchemaValidator(schema).validate(doc, definition_name) -> [error, ...]
+# (an older/test stub may instead expose a module-level validate(obj, name)).
 # ===========================================================================
 
+DEFAULT_SCHEMA_REL = os.path.join("docs", "remote-api", "api-schema.json")
+
+
+class ExternalValidator:
+    """Adapter over the real remote_api_schema.SchemaValidator API."""
+
+    def __init__(self, module, schema, schema_path, module_path):
+        self.module = module
+        self.schema = schema
+        self.schema_path = schema_path
+        self.module_path = module_path
+        self._validator = module.SchemaValidator(schema)
+
+    def validate(self, obj, definition_name):
+        """Return the list of schema errors ([] == valid)."""
+        return self._validator.validate(obj, definition_name)
+
+
+def _schema_json_candidates(base_dir):
+    """Possible api-schema.json locations for a starting directory."""
+    d = os.path.abspath(base_dir)
+    out = [os.path.join(d, "api-schema.json")]
+    cur = d
+    for _ in range(6):
+        out.append(os.path.join(cur, DEFAULT_SCHEMA_REL))
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return out
+
+
+def _module_candidates(base_dir):
+    """Possible remote_api_schema.py locations for a starting directory."""
+    d = os.path.abspath(base_dir)
+    out = [os.path.join(d, "remote_api_schema.py")]
+    cur = d
+    for _ in range(6):
+        out.append(os.path.join(cur, "scripts", "remote_api_schema.py"))
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return out
+
+
+def _first_existing(candidates):
+    for path in candidates:
+        if os.path.isfile(path):
+            return os.path.abspath(path)
+    return None
+
+
+def _load_module_from_file(path):
+    # Unique module name per path so repeated loads never share state.
+    name = "remote_api_schema_external_%d" % abs(hash(os.path.abspath(path)))
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_schema_module(schema_path=None):
-    """Soft-import remote_api_schema.  Returns (module_or_None, info_dict)."""
-    info = {"requested": schema_path, "loaded": False, "path": None, "error": None}
+    """Resolve --schema into (validator_or_None, info_dict).
+
+    --schema accepts:
+      (a) path to api-schema.json,
+      (b) a directory containing api-schema.json and/or remote_api_schema.py,
+      (c) path to remote_api_schema.py (schema json then resolved as
+          <dir>/api-schema.json or ../docs/remote-api/api-schema.json relative
+          to an inferred repo root).
+    With no --schema, the runner's own scripts/ dir is used, which resolves
+    scripts/../docs/remote-api/api-schema.json in a checkout.
+
+    The returned object is an ExternalValidator (real API) or a legacy module
+    exposing validate(obj, name).  info records every resolved source path.
+    """
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    info = {
+        "requested": schema_path,
+        "loaded": False,
+        "modulePath": None,
+        "schemaPath": None,
+        "api": None,
+        "error": None,
+    }
 
-    # 1) Explicit --schema PATH (file or directory).
+    base_dirs = []
+    explicit_module = None
+    explicit_schema = None
     if schema_path:
-        path = os.path.abspath(schema_path)
+        requested = os.path.abspath(schema_path)
+        if os.path.isfile(requested):
+            if requested.endswith(".py"):
+                explicit_module = requested
+            elif requested.endswith(".json"):
+                explicit_schema = requested
+            base_dirs.append(os.path.dirname(requested))
+        elif os.path.isdir(requested):
+            base_dirs.append(requested)
+        else:
+            info["error"] = "schema path does not exist: %s" % requested
+            return None, info
+    base_dirs.append(scripts_dir)
+
+    module_path = explicit_module
+    if module_path is None:
+        for base in base_dirs:
+            module_path = _first_existing(_module_candidates(base))
+            if module_path:
+                break
+    schema_json = explicit_schema
+    if schema_json is None:
+        for base in base_dirs:
+            schema_json = _first_existing(_schema_json_candidates(base))
+            if schema_json:
+                break
+
+    info["modulePath"] = module_path
+    info["schemaPath"] = schema_json
+
+    module = None
+    if module_path is not None:
         try:
-            if os.path.isfile(path):
-                spec = importlib.util.spec_from_file_location(
-                    "remote_api_schema_external", path
-                )
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-                info.update(loaded=True, path=path)
-                return mod, info
-            if os.path.isdir(path):
-                sys.path.insert(0, path)
-                import remote_api_schema as mod  # type: ignore
-                info.update(loaded=True, path=path)
-                return mod, info
-            info["error"] = "schema path does not exist: %s" % path
+            module = _load_module_from_file(module_path)
         except Exception as e:  # noqa: BLE001 - optional integration
-            info["error"] = "%s: %s" % (type(e).__name__, e)
-
-    # 2) Soft import from scripts/ dir or cwd.
-    for candidate in (scripts_dir, os.getcwd()):
-        if candidate not in sys.path:
-            sys.path.insert(0, candidate)
-    try:
-        import remote_api_schema as mod  # type: ignore
-
-        info.update(loaded=True, path=getattr(mod, "__file__", None))
-        return mod, info
-    except Exception as e:  # noqa: BLE001
-        if info["error"] is None:
-            info["error"] = "%s: %s" % (type(e).__name__, e)
+            info["error"] = "module load failed: %s: %s" % (type(e).__name__, e)
+            return None, info
+    if module is None:
+        info["error"] = info["error"] or "remote_api_schema.py not found"
         return None, info
+
+    # Preferred: the real SchemaValidator API (+ api-schema.json).
+    if hasattr(module, "SchemaValidator") and hasattr(module, "load_schema"):
+        if schema_json is None:
+            info["error"] = (
+                "api-schema.json not found next to %s or under %s"
+                % (module_path, DEFAULT_SCHEMA_REL)
+            )
+            return None, info
+        try:
+            schema_doc = module.load_schema(schema_json)
+            validator = ExternalValidator(
+                module, schema_doc, schema_json, module_path
+            )
+        except Exception as e:  # noqa: BLE001
+            info["error"] = "schema load failed: %s: %s" % (type(e).__name__, e)
+            return None, info
+        info.update(loaded=True, api="SchemaValidator")
+        return validator, info
+
+    # Backward compatible: a module-level validate(obj, name) (test stub or
+    # older schema module).  Works even when no api-schema.json is present.
+    if hasattr(module, "validate"):
+        info.update(loaded=True, api="module.validate")
+        if schema_json is None:
+            info["error"] = (
+                "api-schema.json not found; legacy module-level validate() used"
+            )
+        else:
+            info["error"] = (
+                "legacy module-level validate() used "
+                "(module has no SchemaValidator)"
+            )
+        return module, info
+
+    info["error"] = "module exposes neither SchemaValidator nor validate()"
+    return None, info
 
 
 def external_validate(schema_mod, obj, schema_name):
-    """Best-effort adapter around the parallel remote_api_schema.validate().
+    """Validate obj against one schema definition.  Returns (ok, detail).
 
-    The exact validate() signature is owned by the in-parallel S-schema work
-    and is not yet importable in this environment.  We try the two most likely
-    calling conventions and never let an unexpected signature crash the run.
-    Returns (ok: bool, detail: str).
+    Handles both the real ExternalValidator adapter and legacy modules that
+    expose validate(obj, name).  Never lets a validator error crash the run.
     """
-    if schema_mod is None or not hasattr(schema_mod, "validate"):
+    if schema_mod is None:
+        return False, "validate() unavailable"
+    if isinstance(schema_mod, ExternalValidator):
+        try:
+            errors = schema_mod.validate(obj, schema_name)
+        except Exception as e:  # noqa: BLE001
+            return False, "external validate(%s) raised %s: %s" % (
+                schema_name, type(e).__name__, e,
+            )
+        if errors:
+            return False, "external validate(%s): %s" % (
+                schema_name, "; ".join(str(x) for x in errors),
+            )
+        return True, "external validate(%s): OK" % schema_name
+    if not hasattr(schema_mod, "validate"):
         return False, "validate() unavailable"
     validate = schema_mod.validate
     attempts = [
@@ -866,6 +1059,29 @@ def adb_remove_forward(serial: str, local_port: int, timeout: float = 15.0):
 # Battery context + cases
 # ===========================================================================
 
+def validate_parsed_response(ctx, obj):
+    """External wireResponse validation for one parsed response.
+
+    Returns a list of problems ([] == valid/unavailable).  Never raises.
+    A response with requestId null (the server could not parse an id from the
+    request, e.g. malformed JSON) cannot be a valid wireResponse - the schema
+    requires a uuid string.  That case is governed by the per-case rules
+    (structured INVALID_PAYLOAD or close) and we validate its errorBody
+    instead, recording the wireResponse skip in the case detail.
+    """
+    if ctx.schema_mod is None or not isinstance(obj, dict):
+        return []
+    request_id = obj.get("requestId")
+    if request_id is None:
+        err = obj.get("error")
+        if not isinstance(err, dict):
+            return ["null requestId and no error object"]
+        ok, detail = external_validate(ctx.schema_mod, err, "errorBody")
+        return [] if ok else ["errorBody: " + detail]
+    ok, detail = external_validate(ctx.schema_mod, obj, "wireResponse")
+    return [] if ok else [detail]
+
+
 class Ctx:
     def __init__(self, host, port, key, schema_mod, schema_info, args):
         self.args = args
@@ -880,6 +1096,51 @@ class Ctx:
         # Cross-case state.
         self.bad_sig_code = None
         self.unknown_key_code = None
+        # Per-case traceability state (reset by begin_case).
+        self._trace_lock = threading.Lock()
+        self.case_request_ids = []
+        self.response_log = []
+        self.last_error_code = None
+        self.last_screen = None
+        # Determinism latencies keyed by case id (d1 and d2 both recorded).
+        self.latency_by_case = {}
+
+    # -- per-case traceability ---------------------------------------------
+
+    def begin_case(self):
+        with self._trace_lock:
+            self.case_request_ids = []
+            self.response_log = []
+            self.last_error_code = None
+            self.last_screen = None
+
+    def record_request(self, request_id):
+        if request_id is None:
+            return
+        with self._trace_lock:
+            self.case_request_ids.append(request_id)
+
+    def record_response(self, obj, raw=None):
+        """Log a parsed response for end-of-case schema validation + trace."""
+        with self._trace_lock:
+            self.response_log.append({"obj": obj, "raw": raw})
+            if isinstance(obj, dict):
+                code = response_error_code(obj)
+                if code is not None:
+                    self.last_error_code = code
+                screen = response_screen(obj)
+                if screen is not None:
+                    self.last_screen = screen
+
+    def trace(self):
+        with self._trace_lock:
+            return {
+                "requestId": (
+                    self.case_request_ids[0] if self.case_request_ids else None
+                ),
+                "errorCode": self.last_error_code,
+                "screen": self.last_screen,
+            }
 
     def connect(self) -> Conn:
         return Conn(self.host, self.port, timeout=self.timeout)
@@ -919,7 +1180,9 @@ class Ctx:
         Returns dict with keys: conn, resp_bytes, obj, parse_err, send_err.
         The conn is closed unless fresh_conn is False (then caller closes).
         """
-        frame = signed_frame(self.key, action, **env_kw)
+        envelope = build_signed_envelope(self.key, action, **env_kw)
+        frame = frame_payload(encode_envelope(envelope))
+        self.record_request(envelope["requestId"])
         conn = self.connect()
         result = {
             "conn": conn,
@@ -939,6 +1202,7 @@ class Ctx:
             obj, perr = parse_response(resp)
             result["obj"] = obj
             result["parse_err"] = perr
+            self.record_response(obj, resp)
             return result
         except OSError as e:
             result["send_err"] = "send_%s" % type(e).__name__
@@ -946,6 +1210,32 @@ class Ctx:
         finally:
             if fresh_conn:
                 conn.close()
+
+    def raw_envelope_roundtrip(self, envelope_bytes: bytes, request_id=None):
+        """Send raw (possibly malformed) envelope bytes, read one response.
+
+        Returns (obj, resp_bytes, parse_err).  obj is None on close/oversize.
+        """
+        self.record_request(request_id)
+        conn = self.connect()
+        try:
+            conn.send_raw(frame_payload(envelope_bytes))
+        except OSError:
+            conn.close()
+            return None, None, "send_error"
+        try:
+            resp = conn.recv_frame()
+        except (ConnClosed, FrameTooLarge, OSError, socket.timeout):
+            conn.close()
+            return None, None, "recv_error"
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        obj, perr = parse_response(resp)
+        self.record_response(obj, resp)
+        return obj, resp, perr
 
     def assert_alive(self) -> tuple:
         """Open a fresh conn and do a valid session.status.  (ok, detail)."""
@@ -1051,30 +1341,46 @@ def case_s3(ctx: Ctx):
 
 
 def _raw_malformed_or_garbage(ctx: Ctx, payload: bytes, label: str):
-    """Cases a/b: send a raw bad frame; expect structured error OR close; alive."""
+    """Cases a/b: send a raw bad frame.
+
+    PASS only on a structured INVALID_PAYLOAD error or a connection close.
+    FAIL on a success result, any other error code, or an unparseable
+    response.  The server must stay alive afterwards.
+    """
     conn = ctx.connect()
     observed = None
+    failure = None
     try:
         conn.send_raw(frame_payload(payload))
         resp = conn.try_recv_frame()
-        if resp is not None:
-            obj, perr = parse_response(resp)
-            if obj is not None:
-                code = response_error_code(obj)
-                observed = "structured error code=%s" % code
-            else:
-                observed = "unparseable response: %s" % perr
-        else:
+        if resp is None:
             observed = "connection closed/no response"
+        else:
+            obj, perr = parse_response(resp)
+            if obj is None:
+                observed = "unparseable response: %s" % perr
+                failure = observed
+            else:
+                ctx.record_response(obj, resp)
+                code = response_error_code(obj)
+                if response_is_result(obj):
+                    observed = "SUCCESS result %r" % (obj,)
+                    failure = "%s returned a success result (must be error/close)" % label
+                elif code == "INVALID_PAYLOAD":
+                    observed = "structured error INVALID_PAYLOAD"
+                else:
+                    observed = "structured error code=%s" % code
+                    failure = "%s expected INVALID_PAYLOAD, got %s" % (label, code)
     except (ConnClosed, OSError) as e:
         observed = "connection %s" % type(e).__name__
     finally:
         conn.close()
 
     alive, alive_detail = ctx.assert_alive()
-    # Accept either a structured error response or a close; server must live.
     if not alive:
         return "fail", "%s; but %s" % (observed, alive_detail)
+    if failure is not None:
+        return "fail", "%s; server alive after (%s)" % (failure, alive_detail)
     return "pass", "%s; server alive after (%s)" % (observed, alive_detail)
 
 
@@ -1149,7 +1455,7 @@ def case_g(ctx: Ctx):
     the handler is invoked only for the first request.
     """
     shared_nonce = _unique("gnonce")
-    rid1 = _unique("g-rid")
+    rid1 = _new_request_id()
     r1 = ctx.signed_roundtrip(
         "session.status", request_id=rid1, nonce=shared_nonce
     )
@@ -1158,7 +1464,7 @@ def case_g(ctx: Ctx):
             r1["send_err"], r1["parse_err"], response_error_code(r1["obj"]) if r1["obj"] else None
         )
     # Replay the nonce with a different requestId + fresh signature.
-    rid2 = _unique("g-rid")
+    rid2 = _new_request_id()
     r2 = ctx.signed_roundtrip(
         "session.status", request_id=rid2, nonce=shared_nonce
     )
@@ -1176,7 +1482,7 @@ def case_g(ctx: Ctx):
 
 def case_h(ctx: Ctx):
     """Same requestId, different payload, fresh nonces + valid signatures."""
-    rid = _unique("h-rid")
+    rid = _new_request_id()
     p1 = canonical_payload({"seq": 1})
     p2 = canonical_payload({"seq": 2})
     r1 = ctx.signed_roundtrip(
@@ -1199,7 +1505,8 @@ def case_h(ctx: Ctx):
 
 def case_i(ctx: Ctx):
     """Exact retry of identical envelope bytes -> identical response bytes."""
-    rid = _unique("i-rid")
+    rid = _new_request_id()
+    ctx.record_request(rid)
     frame = signed_frame(
         ctx.key, "session.status",
         request_id=rid, nonce=_unique("i-nonce"),
@@ -1228,27 +1535,42 @@ def case_i(ctx: Ctx):
         c2.close()
     if resp2 is None:
         return "fail", "no second response"
+    for resp in (resp1, resp2):
+        obj, _ = parse_response(resp)
+        if obj is not None:
+            ctx.record_response(obj, resp)
     if resp1 == resp2:
         return "pass", "identical envelope retry returned byte-identical response (%d bytes)" % len(resp1)
     return "fail", "retry response bytes differ: %d vs %d" % (len(resp1), len(resp2))
 
 
 def case_j(ctx: Ctx):
-    """Oversized header 0x7FFFFFFF then close; server must stay alive."""
-    conn = ctx.connect()
-    try:
-        conn.send_raw(struct.pack(">I", 0x7FFFFFFF))
-        # Do not send the body; close immediately as the task describes.
-    except OSError:
-        pass
-    finally:
-        conn.close()
-    # Give the server a moment to process the oversize header and close.
-    time.sleep(0.1)
-    alive, detail = ctx.assert_alive()
-    if alive:
-        return "pass", "0x7FFFFFFF header + close; server closed that conn and stayed alive (%s)" % detail
-    return "fail", "server not alive after oversized header: %s" % detail
+    """Oversized headers (0x7FFFFFFF and exact cap+1) then close; server alive.
+
+    The exact-boundary MAX_FRAME_BYTES+1 header with no body proves the cap is
+    inclusive of MAX but rejects MAX+1 before any body allocation.
+    """
+    declared_values = (0x7FFFFFFF, MAX_FRAME_BYTES + 1)
+    for declared in declared_values:
+        conn = ctx.connect()
+        try:
+            conn.send_raw(struct.pack(">I", declared))
+            # Do not send the body; close immediately as the task describes.
+        except OSError:
+            pass
+        finally:
+            conn.close()
+        # Give the server a moment to process the oversize header and close.
+        time.sleep(0.1)
+        alive, detail = ctx.assert_alive()
+        if not alive:
+            return "fail", "server not alive after oversized header %d: %s" % (
+                declared, detail
+            )
+    return "pass", (
+        "headers %s + close; server closed those conns and stayed alive (%s)"
+        % (", ".join(str(v) for v in declared_values), detail)
+    )
 
 
 def case_k(ctx: Ctx):
@@ -1266,8 +1588,6 @@ def case_k(ctx: Ctx):
     if not closed_or_refused:
         try:
             resp = conn.recv_frame()
-            if resp is None:
-                closed_or_refused = True
         except (ConnClosed, FrameTooLarge, OSError, socket.timeout) as e:
             closed_or_refused = True
             send_error = send_error or type(e).__name__
@@ -1280,11 +1600,19 @@ def case_k(ctx: Ctx):
     if not alive:
         return "fail", "2MiB oversize: server not alive (%s)" % detail
     if not closed_or_refused and resp is not None:
-        # Got a frame back; it should be an error/close, not a success result.
-        obj, _ = parse_response(resp)
-        if obj is not None and response_is_result(obj):
+        # Got a frame back; it must be a structured error, never a result.
+        obj, perr = parse_response(resp)
+        if obj is not None:
+            ctx.record_response(obj, resp)
+        if obj is None:
+            return "fail", "2MiB frame got unparseable response (%s); server alive (%s)" % (
+                perr, detail
+            )
+        if response_is_result(obj):
             return "fail", "2MiB frame was accepted as a normal result (should be closed/refused)"
-        code = response_error_code(obj) if obj else None
+        code = response_error_code(obj)
+        if code is None:
+            return "fail", "2MiB frame response has no error code: %r" % (obj,)
         return "pass", "2MiB frame rejected with error code=%s; server alive (%s)" % (code, detail)
     return "pass", "2MiB frame conn closed/refused (%s); server alive (%s)" % (
         send_error or "server closed", detail
@@ -1293,7 +1621,9 @@ def case_k(ctx: Ctx):
 
 def case_l(ctx: Ctx):
     """Partial frame drip: half, 0.5s delay, rest -> normal response."""
-    frame = signed_frame(ctx.key, "session.status")
+    envelope = build_signed_envelope(ctx.key, "session.status")
+    ctx.record_request(envelope["requestId"])
+    frame = frame_payload(encode_envelope(envelope))
     half = len(frame) // 2
     conn = ctx.connect()
     try:
@@ -1309,6 +1639,8 @@ def case_l(ctx: Ctx):
     if resp is None:
         return "fail", "drip: no response"
     obj, perr = parse_response(resp)
+    if obj is not None:
+        ctx.record_response(obj, resp)
     if obj is not None and response_is_result(obj):
         return "pass", "partial drip (half + 0.5s + rest) got normal result"
     code = response_error_code(obj) if obj else None
@@ -1342,7 +1674,7 @@ def case_n(ctx: Ctx):
         try:
             r = ctx.signed_roundtrip(
                 "session.status",
-                request_id=_unique("n-rid-%d" % idx),
+                request_id=_new_request_id(),
                 nonce=_unique("n-nonce-%d" % idx),
             )
             ok = (
@@ -1396,7 +1728,7 @@ def case_o(ctx: Ctx):
         r = ctx.signed_roundtrip(
             "dial",
             target_number=variant,
-            request_id=_unique("o-rid"),
+            request_id=_new_request_id(),
             nonce=_unique("o-nonce"),
         )
         code = response_error_code(r["obj"]) if r["obj"] else None
@@ -1435,7 +1767,7 @@ def _determinism_repeat(ctx: Ctx, action: str, repeats: int, result_required: bo
         t0 = time.perf_counter()
         r = ctx.signed_roundtrip(
             action,
-            request_id=_unique("det-rid"),
+            request_id=_new_request_id(),
             nonce=_unique("det-nonce"),
         )
         dt_ms = (time.perf_counter() - t0) * 1000.0
@@ -1462,7 +1794,7 @@ def _determinism_repeat(ctx: Ctx, action: str, repeats: int, result_required: bo
             ), latencies, 0
         raw_responses.append(r["resp_bytes"])
 
-    # Normalize and compare.
+    # Normalize and compare (JSON-normalized).
     normalized = [normalize_response_bytes(b) for b in raw_responses]
     first = normalized[0]
     differing = [i for i, n in enumerate(normalized) if n != first]
@@ -1471,28 +1803,281 @@ def _determinism_repeat(ctx: Ctx, action: str, repeats: int, result_required: bo
             action, len(differing), repeats, differing[0]
         ), latencies, repeats
 
+    # ALSO compare raw response text after regex-stripping only the volatile
+    # requestId values and capturedAtMs numbers.  This catches byte-level
+    # differences (key order, formatting, extra fields) that the JSON
+    # normalization above could mask.
+    raw_normalized = [normalize_raw_response_text(b) for b in raw_responses]
+    first_raw = raw_normalized[0]
+    raw_differing = [i for i, n in enumerate(raw_normalized) if n != first_raw]
+    if raw_differing:
+        return "fail", "%s: %d/%d raw-normalized responses differ (first at idx %d)" % (
+            action, len(raw_differing), repeats, raw_differing[0]
+        ), latencies, repeats
+
     p50 = percentile_nearest_rank(latencies, 50)
     p95 = percentile_nearest_rank(latencies, 95)
     return "pass", (
-        "%s x%d normalized-equal (requestId/timestamps stripped); "
+        "%s x%d normalized-equal and raw-normalized-equal "
+        "(requestId/timestamps stripped); "
         "p50=%.2fms p95=%.2fms (nearest-rank); resultPreserved=%s"
         % (action, repeats, p50, p95, result_present)
     ), latencies, repeats
+
+
+def _latency_entry(action, latencies):
+    return {
+        "action": action,
+        "samples": len(latencies),
+        "p50Ms": round(percentile_nearest_rank(latencies, 50), 3),
+        "p95Ms": round(percentile_nearest_rank(latencies, 95), 3),
+        "method": "nearest-rank: rank=ceil(p/100*N), 1-based, no interpolation",
+    }
 
 
 def case_d1(ctx: Ctx):
     status, detail, lat, _ = _determinism_repeat(
         ctx, "session.status", ctx.seen_repeat, result_required=False
     )
-    ctx.last_session_latencies = lat
+    if lat:
+        ctx.latency_by_case["d1"] = _latency_entry("session.status", lat)
     return status, detail
 
 
 def case_d2(ctx: Ctx):
-    status, detail, _, _ = _determinism_repeat(
+    status, detail, lat, _ = _determinism_repeat(
         ctx, "seen.get", ctx.seen_repeat, result_required=True
     )
+    if lat:
+        ctx.latency_by_case["d2"] = _latency_entry("seen.get", lat)
     return status, detail
+
+
+def case_q(ctx: Ctx):
+    """Envelope fuzz: each malformed envelope must be rejected, never result.
+
+    Variants: wrong-typed timestampMs (string), missing nonce, duplicate JSON
+    keys in the wire text, v=2.  Expected: INVALID_PAYLOAD (or close).
+    Handler effect n/a - no request may reach dispatch.
+    """
+    ts = _now_ms()
+    variants = []
+
+    env = build_signed_envelope(ctx.key, "session.status", timestamp_ms=ts)
+    env["timestampMs"] = str(ts)  # wrong JSON type (string, not integer)
+    variants.append(("timestampMs-string", encode_envelope(env), env["requestId"]))
+
+    env = build_signed_envelope(ctx.key, "session.status")
+    del env["nonce"]
+    variants.append(("missing-nonce", encode_envelope(env), env.get("requestId")))
+
+    env = build_signed_envelope(ctx.key, "session.status")
+    text = encode_envelope(env).decode("utf-8")
+    marker = '"nonce":'
+    idx = text.index(marker)
+    end = text.index(",", idx)  # end of the original nonce value
+    dup_text = text[:end] + ',"nonce":"duplicate-nonce"' + text[end:]
+    variants.append(("duplicate-nonce-key", dup_text.encode("utf-8"), env["requestId"]))
+
+    env = build_signed_envelope(ctx.key, "session.status")
+    env["v"] = 2
+    variants.append(("v2", encode_envelope(env), env["requestId"]))
+
+    outcomes = []
+    ok_all = True
+    for label, payload, rid in variants:
+        obj, resp, perr = ctx.raw_envelope_roundtrip(payload, request_id=rid)
+        if obj is None:
+            if perr is not None:
+                outcomes.append("%s: FAIL unparseable response (%s)" % (label, perr))
+                ok_all = False
+            else:
+                outcomes.append("%s: closed" % label)
+            continue
+        if response_is_result(obj):
+            outcomes.append("%s: FAIL success result" % label)
+            ok_all = False
+            continue
+        code = response_error_code(obj)
+        if code == "INVALID_PAYLOAD":
+            outcomes.append("%s: INVALID_PAYLOAD" % label)
+        else:
+            outcomes.append("%s: FAIL code=%s" % (label, code))
+            ok_all = False
+    return ("pass" if ok_all else "fail"), "; ".join(outcomes)
+
+
+def case_r(ctx: Ctx):
+    """Signature variants: truncated sig and wrong-key sig -> AUTH_REFUSED."""
+    outcomes = []
+    ok_all = True
+
+    env = build_signed_envelope(ctx.key, "session.status")
+    sig = b64d_flex(env["signatureBase64"])
+    env["signatureBase64"] = b64e_std(sig[:20])
+    obj, resp, perr = ctx.raw_envelope_roundtrip(
+        encode_envelope(env), request_id=env["requestId"]
+    )
+    code = response_error_code(obj)
+    if code == "AUTH_REFUSED":
+        outcomes.append("truncated-signature: AUTH_REFUSED")
+    else:
+        outcomes.append("truncated-signature: FAIL code=%s err=%s" % (code, perr))
+        ok_all = False
+
+    other_seed = bytes(range(1, 33))
+    other_key = {
+        "keyId": "other-key",
+        "label": "second-keypair",
+        "seed": other_seed,
+        "publicKey": ed25519_public_from_seed(other_seed),
+    }
+    env = build_signed_envelope(
+        other_key, "session.status", key_id_override=ctx.key["keyId"]
+    )
+    obj, resp, perr = ctx.raw_envelope_roundtrip(
+        encode_envelope(env), request_id=env["requestId"]
+    )
+    code = response_error_code(obj)
+    if code == "AUTH_REFUSED":
+        outcomes.append("signature-from-other-key(main keyId): AUTH_REFUSED")
+    else:
+        outcomes.append("signature-from-other-key: FAIL code=%s err=%s" % (code, perr))
+        ok_all = False
+    return ("pass" if ok_all else "fail"), "; ".join(outcomes)
+
+
+def case_u(ctx: Ctx):
+    """Skew boundaries: +/-55s accepted, +/-120s STALE_TIMESTAMP.
+
+    Margins chosen to avoid the +/-60000ms boundary race: 55s is inside the
+    window by 5s, 120s is outside by 60s.
+    """
+    outcomes = []
+    ok_all = True
+    for delta in (-55_000, 55_000):
+        r = ctx.signed_roundtrip("session.status", timestamp_ms=_now_ms() + delta)
+        if r["obj"] is not None and response_is_result(r["obj"]):
+            outcomes.append("%+ds: result" % (delta // 1000))
+        else:
+            outcomes.append(
+                "%+ds: FAIL expected result, code=%s err=%s"
+                % (delta // 1000,
+                   response_error_code(r["obj"]) if r["obj"] else None,
+                   r["send_err"] or r["parse_err"])
+            )
+            ok_all = False
+    for delta in (-120_000, 120_000):
+        r = ctx.signed_roundtrip("session.status", timestamp_ms=_now_ms() + delta)
+        code = response_error_code(r["obj"]) if r["obj"] else None
+        if code == "STALE_TIMESTAMP":
+            outcomes.append("%+ds: STALE_TIMESTAMP" % (delta // 1000))
+        else:
+            outcomes.append("%+ds: FAIL expected STALE_TIMESTAMP, got %s" % (delta // 1000, code))
+            ok_all = False
+    return ("pass" if ok_all else "fail"), "; ".join(outcomes)
+
+
+def case_v(ctx: Ctx):
+    """Concurrent duplicate: same envelope bytes at once on two connections.
+
+    Loose-coherent assertion: both responses are structured; at least one is a
+    result; if both are results they must be byte-identical (idempotency
+    cache); if only one is a result the other must be
+    IDEMPOTENCY_CONFLICT or REPLAY_REFUSED.  Never two different results,
+    never a crash.
+    """
+    envelope = build_signed_envelope(ctx.key, "session.status")
+    ctx.record_request(envelope["requestId"])
+    frame = frame_payload(encode_envelope(envelope))
+    results = []
+    results_lock = threading.Lock()
+    barrier = threading.Barrier(2)
+
+    def worker():
+        entry = {"obj": None, "raw": None, "err": None}
+        try:
+            conn = ctx.connect()
+            try:
+                barrier.wait(timeout=5)
+                conn.send_raw(frame)
+                entry["raw"] = conn.recv_frame()
+            finally:
+                conn.close()
+            entry["obj"], entry["err"] = parse_response(entry["raw"])
+        except Exception as e:  # noqa: BLE001 - worker must not kill the run
+            entry["err"] = "%s: %s" % (type(e).__name__, e)
+        if entry["obj"] is not None:
+            ctx.record_response(entry["obj"], entry["raw"])
+        with results_lock:
+            results.append(entry)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=ctx.timeout + 10)
+
+    if len(results) != 2:
+        return "fail", "only %d/2 concurrent duplicate workers reported" % len(results)
+    if any(r["obj"] is None for r in results):
+        return "fail", "non-structured concurrent responses: %r" % (
+            [(r["err"], r["raw"]) for r in results],
+        )
+    ok = [r for r in results if response_is_result(r["obj"])]
+    errs = [response_error_code(r["obj"]) for r in results if not response_is_result(r["obj"])]
+    if len(ok) == 2:
+        if ok[0]["raw"] == ok[1]["raw"]:
+            return "pass", "both concurrent duplicates got byte-identical results (idempotency cache)"
+        return "fail", "two DIFFERENT results for the same envelope: %r vs %r" % (
+            ok[0]["raw"], ok[1]["raw"],
+        )
+    if len(ok) == 1:
+        if all(code in ("IDEMPOTENCY_CONFLICT", "REPLAY_REFUSED") for code in errs):
+            return "pass", (
+                "one result + one %s (concurrent duplicate not double-dispatched)"
+                % "/".join(str(c) for c in errs)
+            )
+        return "fail", "one result but other response code(s)=%r" % (errs,)
+    return "fail", "no result among concurrent duplicate responses: codes=%r" % (errs,)
+
+
+def _device_skip(requirement: str):
+    return "skip", (
+        "W6 device harness required: %s.  Not exercisable from the host "
+        "conformance runner against a loopback/adb-forwarded transport; no "
+        "request was sent." % requirement
+    )
+
+
+def case_w6a(ctx: Ctx):
+    return _device_skip(
+        "restart the app mid-request and prove no double action (handler runs "
+        "at most once across process death/restart; idempotency ledger survives)"
+    )
+
+
+def case_w6b(ctx: Ctx):
+    return _device_skip(
+        "exercise the remote API while a real call is active (in-call UI "
+        "mutations, DTMF, audio focus) on a physical handset"
+    )
+
+
+def case_w6c(ctx: Ctx):
+    return _device_skip(
+        "key rotation / revocation: enroll a second key, rotate, revoke the "
+        "old key and prove old signatures are refused without breaking the "
+        "new key"
+    )
+
+
+def case_w6d(ctx: Ctx):
+    return _device_skip(
+        "Doze / service-killed: background the app under Doze or kill the "
+        "foreground service and prove reconnect, no lost or duplicated action"
+    )
+
 
 
 # Registry: (id, category, name, function).  Order is the matrix order.
@@ -1518,7 +2103,16 @@ REGISTRY = [
     ("p", 4, "robust.disabled-marker-skip", case_p),
     ("d1", 6, "determinism.session.status-repeat", case_d1),
     ("d2", 6, "determinism.seen.get-repeat", case_d2),
+    ("q", 4, "robust.envelope-fuzz", case_q),
+    ("r", 4, "robust.signature-variants", case_r),
+    ("u", 4, "robust.skew-boundaries", case_u),
+    ("v", 4, "robust.concurrent-duplicate", case_v),
+    ("w6a", 4, "device.restart-mid-request-no-double-action", case_w6a),
+    ("w6b", 4, "device.api-during-real-call", case_w6b),
+    ("w6c", 4, "device.key-rotation-revocation", case_w6c),
+    ("w6d", 4, "device.doze-service-killed", case_w6d),
 ]
+
 
 
 # ===========================================================================
@@ -1527,7 +2121,6 @@ REGISTRY = [
 
 def run_battery(host, port, key, schema_mod, schema_info, args) -> dict:
     ctx = Ctx(host, port, key, schema_mod, schema_info, args)
-    ctx.last_session_latencies = []
     cases_out = []
     counts = {"pass": 0, "fail": 0, "skip": 0}
     started = _now_ms()
@@ -1536,16 +2129,28 @@ def run_battery(host, port, key, schema_mod, schema_info, args) -> dict:
         t0 = time.perf_counter()
         status = "fail"
         detail = ""
+        ctx.begin_case()
         try:
             status, detail = func(ctx)
         except Exception as e:  # noqa: BLE001 - NEVER crash the whole run
             status = "fail"
             detail = "UNCAUGHT %s: %s" % (type(e).__name__, e)
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        # Validate EVERY parsed response from this case against wireResponse
+        # (external schema).  A validation failure makes the case FAIL.
+        schema_problems = []
+        for entry in ctx.response_log:
+            schema_problems.extend(validate_parsed_response(ctx, entry["obj"]))
+        if schema_problems:
+            detail = "%s | EXTERNAL SCHEMA: %s" % (detail, "; ".join(schema_problems))
+            status = "fail"
+
         if status not in ("pass", "fail", "skip"):
             detail = "invalid status %r; %s" % (status, detail)
             status = "fail"
         counts[status] = counts.get(status, 0) + 1
+        trace = ctx.trace()
         cases_out.append({
             "id": cid,
             "category": category,
@@ -1553,19 +2158,13 @@ def run_battery(host, port, key, schema_mod, schema_info, args) -> dict:
             "status": status,
             "detail": detail,
             "durationMs": duration_ms,
+            "requestId": trace["requestId"],
+            "errorCode": trace["errorCode"],
+            "screen": trace["screen"],
         })
 
     total_duration = _now_ms() - started
-    latencies = getattr(ctx, "last_session_latencies", []) or []
-    latency_summary = None
-    if latencies:
-        latency_summary = {
-            "action": "session.status",
-            "samples": len(latencies),
-            "p50Ms": round(percentile_nearest_rank(latencies, 50), 3),
-            "p95Ms": round(percentile_nearest_rank(latencies, 95), 3),
-            "method": "nearest-rank: rank=ceil(p/100*N), 1-based, no interpolation",
-        }
+    latency_summary = dict(ctx.latency_by_case) or None
 
     return {
         "target": getattr(args, "target", "target"),
@@ -1604,14 +2203,15 @@ def render_markdown(result: dict) -> str:
         % (s["total"], s["pass"], s["fail"], s["skip"], result["durationMs"])
     )
     if result.get("latency"):
-        lat = result["latency"]
-        lines.append(
-            "latency %s: p50=%.2fms p95=%.2fms (%d samples, %s)"
-            % (lat["action"], lat["p50Ms"], lat["p95Ms"], lat["samples"], lat["method"])
-        )
+        for case_id, lat in result["latency"].items():
+            lines.append(
+                "latency %s (%s): p50=%.2fms p95=%.2fms (%d samples, %s)"
+                % (case_id, lat["action"], lat["p50Ms"], lat["p95Ms"],
+                   lat["samples"], lat["method"])
+            )
     lines.append("")
-    lines.append("| target | case | result | detail |")
-    lines.append("|---|---|---|---|")
+    lines.append("| target | case | result | requestId | errorCode | screen | detail |")
+    lines.append("|---|---|---|---|---|---|---|")
     target = result["target"]
     for c in result["cases"]:
         case_label = "%s %s" % (c["id"], c["name"])
@@ -1619,8 +2219,16 @@ def render_markdown(result: dict) -> str:
         if len(detail) > 300:
             detail = detail[:297] + "..."
         lines.append(
-            "| %s | %s | %s | %s |"
-            % (target, case_label, c["status"].upper(), detail)
+            "| %s | %s | %s | %s | %s | %s | %s |"
+            % (
+                target,
+                case_label,
+                c["status"].upper(),
+                c.get("requestId") or "",
+                c.get("errorCode") or "",
+                "" if c.get("screen") is None else c.get("screen"),
+                detail,
+            )
         )
     lines.append("")
     return "\n".join(lines)
@@ -1640,7 +2248,13 @@ def build_arg_parser():
         help="device-side port for adb forward (default 8477)",
     )
     p.add_argument("--key", required=True, help="key.json (es-remote keygen format)")
-    p.add_argument("--schema", help="optional path to remote_api_schema.py or its dir")
+    p.add_argument(
+        "--schema",
+        help="path to api-schema.json, a directory containing it and/or "
+             "remote_api_schema.py, or remote_api_schema.py itself "
+             "(default: docs/remote-api/api-schema.json next to the runner's "
+             "scripts/ dir)",
+    )
     p.add_argument("--out", required=True, help="write structured JSON results here")
     p.add_argument("--markdown", required=True, help="write markdown matrix here")
     p.add_argument(
@@ -1720,6 +2334,7 @@ def main(argv=None) -> int:
                     "id": "setup", "category": 0, "name": "load-key",
                     "status": "fail", "detail": "key load failed: %s: %s" % (type(e).__name__, e),
                     "durationMs": 0,
+                    "requestId": None, "errorCode": None, "screen": None,
                 }],
                 "fatalSetupError": "key load failed",
             }
