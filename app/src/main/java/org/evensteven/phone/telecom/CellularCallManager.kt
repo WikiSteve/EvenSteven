@@ -46,7 +46,6 @@ import org.evensteven.phone.model.CallTransportType
 import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.SecondaryCallInfo
 import org.evensteven.phone.model.UnifiedCallInfo
-import org.evensteven.phone.model.presentationAllowsIdentity
 import org.evensteven.phone.service.CallActionReceiver
 import org.evensteven.phone.service.IncomingPresentation
 import org.evensteven.phone.service.canUseFullScreenIntentCompat
@@ -728,10 +727,7 @@ class CellularCallManager(
      * site can drift onto a stale or partial mapping.
      */
     private fun presentationDecision(details: Call.Details): CallerPresentationDecision =
-        presentationAllowsIdentity(
-            mapTelecomPresentation(details.handlePresentation),
-            mapTelecomPresentation(details.callerDisplayNamePresentation),
-        )
+        presentationDecision(details.handlePresentation, details.callerDisplayNamePresentation)
 
     /**
      * Localized no-identity label for this call's presentations (issue

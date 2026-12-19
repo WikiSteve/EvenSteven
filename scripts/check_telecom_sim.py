@@ -61,6 +61,7 @@ MOVED_DECLS = (
     "fun decideScreeningRoleAction",
     "data class ResolvedContact",
     "data class LoggedAudioState",
+    "fun presentationDecision(",
 )
 FORBIDDEN_IMPORT_PREFIXES = (
     "android.",

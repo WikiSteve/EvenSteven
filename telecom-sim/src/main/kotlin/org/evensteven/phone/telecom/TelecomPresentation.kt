@@ -1,6 +1,8 @@
 package org.evensteven.phone.telecom
 
 import org.evensteven.phone.model.CallerPresentation
+import org.evensteven.phone.model.CallerPresentationDecision
+import org.evensteven.phone.model.presentationAllowsIdentity
 
 /**
  * Boundary mapping from Telecom presentation ints to the pure model.
@@ -21,3 +23,15 @@ fun mapTelecomPresentation(telecomPresentation: Int): CallerPresentation =
         5 -> CallerPresentation.UNAVAILABLE
         else -> CallerPresentation.UNKNOWN
     }
+
+/**
+ * Raw-int presentation-decision kernel moved from CellularCallManager's
+ * `Call.Details` member (#17 slice20): map both Telecom presentation ints,
+ * then apply the pure policy. The Android `Call.Details` overload stays in
+ * :app delegating here (slice10 pattern).
+ */
+fun presentationDecision(handlePresentation: Int, callerDisplayNamePresentation: Int): CallerPresentationDecision =
+    presentationAllowsIdentity(
+        mapTelecomPresentation(handlePresentation),
+        mapTelecomPresentation(callerDisplayNamePresentation),
+    )

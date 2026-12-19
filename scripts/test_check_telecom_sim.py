@@ -195,6 +195,11 @@ class TelecomSimBoundary(unittest.TestCase):
         p.write_text(p.read_text().replace("fun screeningCallKey(", "fun screeningCallKeyRemoved("))
         self.assert_problem("missing declaration")
 
+    def test_missing_presentation_decision_fails(self):
+        p = self.root / PRESENTATION
+        p.write_text(p.read_text().replace("fun presentationDecision(", "fun presentationDecisionRemoved("))
+        self.assert_problem("missing declaration")
+
     def test_android_import_in_notification_identity_fails(self):
         self.append(NOTIF, "\nimport android.telecom.Call\n")
         self.assert_problem("forbidden import")
