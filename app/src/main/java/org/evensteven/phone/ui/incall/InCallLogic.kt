@@ -98,6 +98,22 @@ fun shouldShowVideoStage(call: UnifiedCallInfo?): Boolean =
 fun shouldShowLocalVideoPip(showVideoStage: Boolean, localVideoEnabled: Boolean): Boolean =
     showVideoStage && localVideoEnabled
 
+/**
+ * #631: the full-screen REMOTE video surface may only render while remote
+ * video is actually negotiated AND the call is not held. On hold the remote
+ * side is sendonly/inactive, so no new frames arrive and the surface would
+ * keep showing the frozen last frame - a privacy leak of the last picture.
+ * The placeholder (avatar/name + video-off label) is shown instead; the
+ * surface returns with the next decoded frames once video is back.
+ * Derived from negotiated state (params video enabled + direction), never
+ * from frame-arrival timeouts.
+ */
+fun shouldShowRemoteVideoStage(
+    showVideoStage: Boolean,
+    remoteVideoEnabled: Boolean,
+    held: Boolean
+): Boolean = showVideoStage && remoteVideoEnabled && !held
+
 /** Null call never shows the PiP; otherwise stage predicate plus local video flag. */
 fun shouldShowLocalVideoPip(call: UnifiedCallInfo?): Boolean =
     call != null && shouldShowVideoStage(call) && call.localVideoEnabled

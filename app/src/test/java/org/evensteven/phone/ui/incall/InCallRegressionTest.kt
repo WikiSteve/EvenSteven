@@ -1190,6 +1190,34 @@ class InCallRegressionTest {
     }
 
     @Test
+    fun remoteVideoSurfaceHiddenWhenNegotiatedRemoteVideoOffOrHeld() {
+        // #631: the remote surface must not keep the frozen last frame.
+        assertTrue(
+            shouldShowRemoteVideoStage(
+                showVideoStage = true, remoteVideoEnabled = true, held = false
+            )
+        )
+        assertFalse(
+            "remote video off -> placeholder",
+            shouldShowRemoteVideoStage(
+                showVideoStage = true, remoteVideoEnabled = false, held = false
+            )
+        )
+        assertFalse(
+            "held -> placeholder even if remote video was on",
+            shouldShowRemoteVideoStage(
+                showVideoStage = true, remoteVideoEnabled = true, held = true
+            )
+        )
+        assertFalse(
+            "no stage -> nothing to show",
+            shouldShowRemoteVideoStage(
+                showVideoStage = false, remoteVideoEnabled = true, held = false
+            )
+        )
+    }
+
+    @Test
     fun localVideoPipRequiresStageAndLocalVideo() {
         assertTrue(shouldShowLocalVideoPip(showVideoStage = true, localVideoEnabled = true))
         assertFalse(shouldShowLocalVideoPip(showVideoStage = true, localVideoEnabled = false))

@@ -98,6 +98,7 @@ import org.evensteven.phone.R
 import org.evensteven.phone.model.AudioRoute
 import org.evensteven.phone.model.CallPhase
 import org.evensteven.phone.model.CallTransportType
+import org.evensteven.phone.model.LocalHoldState
 import org.evensteven.phone.model.SecondaryCallInfo
 import org.evensteven.phone.model.SipCallStatsSnapshot
 import org.evensteven.phone.model.SipMediaEncryption
@@ -180,9 +181,21 @@ internal fun PixelInCallScreen(
         remoteVideo = call.remoteVideoEnabled
     )
 
-    LaunchedEffect(showVideoStage, remoteTextureView, previewTextureView) {
+    // #631: while held, or once the negotiated remote video is off, the remote
+    // surface must not keep the frozen last frame on screen (privacy).
+    val held = call.remoteHold || call.localHold != LocalHoldState.IDLE
+    val showRemoteVideo = shouldShowRemoteVideoStage(
+        showVideoStage = showVideoStage,
+        remoteVideoEnabled = call.remoteVideoEnabled,
+        held = held
+    )
+
+    LaunchedEffect(showVideoStage, showRemoteVideo, remoteTextureView, previewTextureView) {
         if (showVideoStage) {
-            onBindVideoWindows(remoteTextureView, previewTextureView)
+            onBindVideoWindows(
+                if (showRemoteVideo) remoteTextureView else null,
+                previewTextureView
+            )
         } else {
             onBindVideoWindows(null, null)
         }
@@ -230,13 +243,19 @@ internal fun PixelInCallScreen(
             .then(backgroundModifier)
     ) {
         if (showVideoStage) {
-            // Full-screen remote video surface
-            AndroidView(
-                factory = { ctx ->
-                    TextureView(ctx).also { remoteTextureView = it }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+            if (showRemoteVideo) {
+                // Full-screen remote video surface
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).also { remoteTextureView = it }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                // #631: remote video off or call held - never the frozen last
+                // frame; the surface returns with the next decoded frames.
+                RemoteVideoOffPlaceholder(remoteName = call.remoteName)
+            }
             // Subtle top/bottom scrim so overlays remain readable over bright video
             Box(
                 modifier = Modifier
@@ -1290,4 +1309,33 @@ private fun callerSourceBadgeIcon(badge: CallerSourceBadge): ImageVector = when 
     CallerSourceBadge.CONTACT -> Icons.Rounded.Person
     CallerSourceBadge.NETWORK -> Icons.Rounded.SimCard
     CallerSourceBadge.NUMBER -> Icons.Rounded.Dialpad
+}
+
+/**
+ * #631: shown instead of the remote video surface when the negotiated remote
+ * video is off or the call is held - the previous picture must never linger.
+ * Replaced by a fresh surface (new decoded frames) once video is back.
+ */
+@Composable
+private fun RemoteVideoOffPlaceholder(remoteName: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                imageVector = Icons.Rounded.VideocamOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(56.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            if (remoteName.isNotBlank()) {
+                Text(text = remoteName, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+            }
+            Text(
+                text = stringResource(R.string.sip_video_not_available),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
