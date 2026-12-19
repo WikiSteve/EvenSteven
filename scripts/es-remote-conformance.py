@@ -643,6 +643,10 @@ def normalize_obj(o):
                 or "capturedat" in kl
                 or kl.endswith("atms")
                 or kl in ("at", "time", "servertimems", "responsetimems")
+                # seenTree.revision is emitted as epoch-ms capture time by
+                # the W2 handler (live-verified emu5594): volatile like a
+                # timestamp, covered by the "except timestamps" exception.
+                or kl == "revision"
             ):
                 out[k] = 0
             else:
@@ -669,6 +673,7 @@ def normalize_response_bytes(raw: bytes) -> str:
 
 _RAW_REQUEST_ID_RE = re.compile(r'("requestId"\s*:\s*")[^"]*(")')
 _RAW_CAPTURED_AT_RE = re.compile(r'("capturedAtMs"\s*:\s*)-?\d+')
+_RAW_REVISION_RE = re.compile(r'("revision"\s*:\s*)("[^"]*"|\d+)')
 
 
 def normalize_raw_response_text(raw: bytes) -> str:
@@ -682,6 +687,7 @@ def normalize_raw_response_text(raw: bytes) -> str:
     text = raw.decode("utf-8", errors="backslashreplace")
     text = _RAW_REQUEST_ID_RE.sub(r"\1<REQUEST_ID>\2", text)
     text = _RAW_CAPTURED_AT_RE.sub(r"\1<CAPTURED_AT>", text)
+    text = _RAW_REVISION_RE.sub(r'\1"<REVISION>"', text)
     return text
 
 
