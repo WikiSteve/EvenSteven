@@ -196,9 +196,11 @@ class RemoteControlEnvelopeGuard(
     /**
      * Validate and reserve an envelope for dispatch.
      *
-     * Order is intentional: structural checks -> timestamp -> emergency hard-block ->
-     * idempotency lookup -> signature -> nonce replay reservation. Emergency block
-     * happens before any dispatch decision and cannot be overridden.
+     * Order is intentional: structural checks -> skew -> emergency hard-block ->
+     * signature -> idempotency lookup -> nonce replay reservation. Emergency block
+     * happens before any dispatch decision and cannot be overridden. Cached
+     * responses are only served after signature verification, so unauthenticated
+     * duplicates cannot be served from the cache.
      */
     @Synchronized
     fun evaluate(envelope: RemoteControlEnvelope): GuardOutcome {
@@ -217,6 +219,19 @@ class RemoteControlEnvelopeGuard(
             return GuardOutcome.RejectedEmergencyNumber(envelope.requestId)
         }
 
+        // --- NEW: signature verification BEFORE idempotency lookup ---
+        // Invalidate cached responses must not be served unauthenticated.
+        val verified = try {
+            verifier.verify(envelope.keyId, envelope.canonicalSigningPayload(), envelope.signatureBase64)
+        } catch (_: Exception) {
+            false
+        }
+        if (!verified) {
+            return GuardOutcome.RejectedInvalidSignature(envelope.requestId, envelope.keyId)
+        }
+        // invalid sig does NOT burn nonce; duplicate identical (valid sig)
+        // will still DuplicateIdempotent without nonce burn.
+
         evictExpired(now)
 
         val fingerprint = idempotencyFingerprint(envelope)
@@ -232,15 +247,6 @@ class RemoteControlEnvelopeGuard(
         val nonceKey = nonceKey(envelope.keyId, envelope.nonce)
         if (envelope.nonce.isBlank() || nonceSet.contains(nonceKey)) {
             return GuardOutcome.RejectedNonceReplay(envelope.requestId, envelope.keyId)
-        }
-
-        val verified = try {
-            verifier.verify(envelope.keyId, envelope.canonicalSigningPayload(), envelope.signatureBase64)
-        } catch (_: Exception) {
-            false
-        }
-        if (!verified) {
-            return GuardOutcome.RejectedInvalidSignature(envelope.requestId, envelope.keyId)
         }
 
         // Reserve nonce only after successful verification (invalid signatures don't burn nonces).

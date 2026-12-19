@@ -583,7 +583,8 @@ def cmd_pair(args: argparse.Namespace) -> int:
         # NOTE: quoting is safe here because all interpolated values are constants.
         inner = (
             f"mkdir -p {REMOTE_CONTROL_DIR} && "
-            f"cp {DEVICE_TMP_AUTH} {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME} && "
+            f"cp {DEVICE_TMP_AUTH} {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME}.tmp && "
+            f"mv {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME}.tmp {REMOTE_CONTROL_DIR}/{AUTHORIZED_KEYS_NAME} && "
             f"touch {REMOTE_CONTROL_DIR}/{ENABLED_NAME}"
         )
         shell_cmd = f"run-as {PACKAGE} sh -c '{inner}'"

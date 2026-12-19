@@ -6,8 +6,13 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.ArrayList
+import java.util.List
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Pure-JVM transport pipeline + loopback socket server for remote control.
@@ -48,10 +53,17 @@ class RemoteControlPipeline(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val responseCacheTtlMs: Long = 300_000L,
     private val responseCacheMaxEntries: Int = 256,
+    private val responseCacheMaxBytes: Long = 16L * 1024 * 1024, // 16 MiB
 ) {
     private val cacheLock = Any()
     private val cacheOrder = java.util.ArrayDeque<String>()
     private val cache = LinkedHashMap<String, CacheEntry>()
+    /** Track sum of cached entry sizes for byte-budget eviction. */
+    @Volatile
+    private var cachedBytes: Long = 0L
+    /** Flood-throttle: record REJECTED_MALFORMED at most once per 10s (pipeline clockMs). */
+    @Volatile
+    private var lastMalformedRecorded: Long = 0L
 
     /**
      * Handles one request's JSON bytes and returns response JSON bytes.
@@ -65,15 +77,21 @@ class RemoteControlPipeline(
             val env = RemoteControlEnvelopeJson.decode(text)
             if (env == null) {
                 val end = clockMs()
-                audit.record(
-                    timestampMs = end,
-                    requestId = "",
-                    keyId = "",
-                    transport = transport,
-                    action = "",
-                    outcome = RemoteControlAuditOutcome.REJECTED_MALFORMED,
-                    durationMs = (end - started).coerceAtLeast(0),
-                )
+                // Flood-throttle: only record REJECTED_MALFORMED once per 10s.
+                val now = clockMs()
+                if (lastMalformedRecorded == 0L || (now - lastMalformedRecorded) >= 10_000L) {
+                    lastMalformedRecorded = now
+                    audit.record(
+                        timestampMs = end,
+                        requestId = "",
+                        keyId = "",
+                        transport = transport,
+                        action = "",
+                        outcome = RemoteControlAuditOutcome.REJECTED_MALFORMED,
+                        durationMs = (end - started).coerceAtLeast(0),
+                    )
+                }
+                }
                 val resp = RemoteControlEnvelopeJson.encodeResponse(
                     id = null,
                     ok = false,
@@ -308,15 +326,20 @@ class RemoteControlPipeline(
 
                 is GuardOutcome.RejectedInvalidEnvelope -> {
                     val end = clockMs()
-                    audit.record(
-                        timestampMs = end,
-                        requestId = env.requestId,
-                        keyId = env.keyId,
-                        transport = transport,
-                        action = env.action,
-                        outcome = RemoteControlAuditOutcome.REJECTED_MALFORMED,
-                        durationMs = (end - started).coerceAtLeast(0),
-                    )
+                    // Flood-throttle: only record REJECTED_MALFORMED once per 10s.
+                    val now = clockMs()
+                    if (lastMalformedRecorded == 0L || (now - lastMalformedRecorded) >= 10_000L) {
+                        lastMalformedRecorded = now
+                        audit.record(
+                            timestampMs = end,
+                            requestId = env.requestId,
+                            keyId = env.keyId,
+                            transport = transport,
+                            action = env.action,
+                            outcome = RemoteControlAuditOutcome.REJECTED_MALFORMED,
+                            durationMs = (end - started).coerceAtLeast(0),
+                        )
+                    }
                     val resp = RemoteControlEnvelopeJson.encodeResponse(
                         id = env.requestId,
                         ok = false,
@@ -353,6 +376,7 @@ class RemoteControlPipeline(
     }
 
     private fun cacheResponse(requestId: String, bytes: ByteArray, now: Long) {
+        val entrySize = bytes.size.toLong()
         synchronized(cacheLock) {
             // evict expired
             val it = cacheOrder.iterator()
@@ -362,16 +386,20 @@ class RemoteControlPipeline(
                 if (e != null && e.expiresAtMs <= now) {
                     cache.remove(k)
                     it.remove()
+                    cachedBytes -= e.bytes.size.toLong()
                 }
             }
-            if (cache.size >= responseCacheMaxEntries) {
-                // FIFO evict
-                while (cache.size >= responseCacheMaxEntries && cacheOrder.isNotEmpty()) {
-                    val k = cacheOrder.pollFirst()
-                    if (k != null) cache.remove(k)
-                }
+            // FIFO evict until under both entry count and byte budget
+            while (
+                cache.size >= responseCacheMaxEntries ||
+                cachedBytes + entrySize > responseCacheMaxBytes
+            ) {
+                val k = cacheOrder.pollFirst() ?: break
+                val evicted = cache.remove(k) ?: continue
+                cachedBytes -= evicted.bytes.size.toLong()
             }
             cache[requestId] = CacheEntry(bytes.copyOf(), now + responseCacheTtlMs)
+            cachedBytes += entrySize
             // ensure order uniqueness
             cacheOrder.remove(requestId)
             cacheOrder.addLast(requestId)
@@ -392,15 +420,24 @@ class RemoteControlPipeline(
     }
 }
 
-class RemoteControlLoopbackServer(
-    private val pipeline: RemoteControlPipeline,
-    private val port: Int = 8477,
-    private val maxFrameBytes: Int = RemoteControlFrameCodec.DEFAULT_MAX_FRAME_BYTES,
-) {
+/** Maximum concurrent client connections the loopback server will accept. */
+    private val MAX_CONCURRENT_CONNECTIONS = 32
+
+    /**
+     * Semaphore capping concurrent accepted client connections at [MAX_CONCURRENT_CONNECTIONS].
+     * When the cap is reached, new accepting connections are immediately closed.
+     */
+    private val acceptedSemaphore = java.util.concurrent.Semaphore(MAX_CONCURRENT_CONNECTIONS, fair = false)
+
+    /**
+     * Maximum socket read timeout in milliseconds (30 seconds).
+     * Over-cap accept will immediately close the socket.
+     */
+    private val MAX_SO_TIMEOUT_MS = 30_000
+
     private val running = AtomicBoolean(false)
     private var listener: ServerSocket? = null
-    private val clients = CopyOnWriteArrayList<Socket>()
-    private var acceptThread: Thread? = null
+    private val clients = mutableListOf<Socket>()
 
     @Volatile
     private var _boundPort: Int = -1
@@ -416,7 +453,7 @@ class RemoteControlLoopbackServer(
         return try {
             val ss = ServerSocket()
             ss.reuseAddress = true
-            ss.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), port))
+            ss.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port))
             listener = ss
             _boundPort = ss.localPort
             running.set(true)
@@ -436,17 +473,30 @@ class RemoteControlLoopbackServer(
         }
     }
 
+    /**
+     * Accepts incoming connections up to [MAX_CONCURRENT_CONNECTIONS].
+     * Connections beyond the cap are accepted then immediately closed.
+     * Socket read timeout is [MAX_SO_TIMEOUT_MS] (30s).
+     */
     private fun acceptLoop(ss: ServerSocket) {
-        while (running.get()) {
+        // Loop condition: exit if running false OR the listener was replaced/stale.
+        // This prevents a thread from a previous start() from spinning on a
+        // closed socket if start() was called again on the same instance.
+        while (running.get && listener === ss) {
             try {
                 val client = ss.accept()
-                try { client.soTimeout = 120_000 } catch (_: Throwable) {}
+                // Cap concurrent connections: if at capacity, close immediately.
+                if (!acceptedSemaphore.tryAcquire()) {
+                    try { client.close() } catch (_: Throwable) {}
+                    continue
+                }
+                try { client.soTimeout = MAX_SO_TIMEOUT_MS } catch (_: Throwable) {}
                 clients.add(client)
                 val t = Thread({ handleClient(client) }, "rc-loopback-conn")
                 t.isDaemon = true
                 t.start()
             } catch (_: Throwable) {
-                if (!running.get()) break
+                if (!running.get) break
             }
         }
     }
@@ -476,6 +526,8 @@ class RemoteControlLoopbackServer(
         } catch (_: Throwable) {
             // close conn only
         } finally {
+            // Release the semaphore slot when the client disconnects.
+            acceptedSemaphore.release()
             clients.remove(socket)
             try { socket.close() } catch (_: Throwable) {}
         }
@@ -489,7 +541,7 @@ class RemoteControlLoopbackServer(
             return
         }
         running.set(false)
-        try { listener?.close() } catch (_: Throwable) {}
+        acceptedSemaphore.release(clients.size)
         for (c in clients) {
             try { c.close() } catch (_: Throwable) {}
         }
