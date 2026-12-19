@@ -52,12 +52,19 @@ class ProofCarrierSmsHistorySupport : CarrierSmsHistorySupport {
             loadHistory(context).second[threadKey].orEmpty()
         }
 
-    override fun blockedMessages(context: Context): List<VoipMessage> =
-        blockedCache ?: org.evensteven.phone.sms.eligibility
+    override fun blockedMessages(context: Context): List<VoipMessage> {
+        // Role gate before cache: a cache hit must never leak rows
+        // across a role transition (subagent A F2 residual).
+        if (!AndroidSmsRoleGate(context).isSmsRoleHeld()) {
+            blockedCache = null
+            return emptyList()
+        }
+        return blockedCache ?: org.evensteven.phone.sms.eligibility
             .loadBlockedCarrierMessages(context)
             .sortedBy { it.timestampMs }
             .takeLast(MAX_BLOCKED_ROWS)
             .also { blockedCache = it }
+    }
 
     override fun markRead(context: Context, threadKey: String): Boolean {
         val gate = AndroidSmsRoleGate(context)
@@ -68,7 +75,10 @@ class ProofCarrierSmsHistorySupport : CarrierSmsHistorySupport {
         val ids = loadHistory(context).second[threadKey].orEmpty()
             .filter { !it.isRead }
             .mapNotNull { it.id.removePrefix("carrier:").toLongOrNull() }
-        if (ids.isEmpty()) return true
+        if (ids.isEmpty()) {
+            cache = null; blockedCache = null
+            return true
+        }
         val values = ContentValues().apply { put(Telephony.Sms.READ, 1) }
         val selection = "${Telephony.Sms._ID} IN (${ids.joinToString(",")})"
         val updated = runCatching {
@@ -281,6 +291,9 @@ class ProofCarrierSmsHistorySupport : CarrierSmsHistorySupport {
         context: Context,
         onChange: () -> Unit,
     ): AutoCloseable {
+        // Registration starts a fresh observation window: drop any cache
+        // left stale while no observer was registered (dispose window).
+        cache = null; blockedCache = null
         val observer = object : android.database.ContentObserver(
             android.os.Handler(android.os.Looper.getMainLooper()),
         ) {

@@ -123,7 +123,7 @@ class InMemorySmsStore : SmsStore {
     override fun blockedMessages(subscriptionId: Int): List<StoredRow> =
         blockedRows.withIndex()
             .filter { it.value.subscriptionId == subscriptionId }
-            .map { StoredRow(it.index + 1L, it.value, unread = true) }
+            .map { StoredRow(it.index + 1L, it.value, unread = false) }
 
     override fun keywordRules(): List<SmsKeywordRule> =
         seededKeywordRules.sortedWith(compareBy({ it.pattern }, { it.action }))

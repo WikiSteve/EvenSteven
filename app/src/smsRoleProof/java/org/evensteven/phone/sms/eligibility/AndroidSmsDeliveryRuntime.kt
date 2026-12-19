@@ -205,6 +205,10 @@ internal fun loadBlockedCarrierMessages(
                     )
                 }
         }
+    }.onFailure { failure ->
+        smsRoleLogger.logSafely(
+            "BLOCKED_LOAD category=failed gate=${failure.javaClass.simpleName}",
+        )
     }.getOrDefault(emptyList())
 }
 

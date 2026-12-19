@@ -267,7 +267,7 @@ class FakeSqlDatabase : SqlDatabase {
         }
         if (duplicate) return 0
         blockedRows[nextBlockedId] = Row(nextBlockedId, subscriptionId, sender,
-            reference, body, receivedAt, generation, providerId, unread = true)
+            reference, body, receivedAt, generation, providerId, unread = false)
         nextBlockedId++
         return 1
     }
