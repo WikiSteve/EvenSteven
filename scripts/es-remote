@@ -1481,6 +1481,63 @@ def _device_route(entry: dict) -> str:
     return json.dumps(entry, sort_keys=True, ensure_ascii=False)
 
 
+def _probe_api(name: str, entry: dict, *, timeout: float) -> str:
+    """One signed session.status probe via the normal --device session
+    machinery. Returns ok / err:<CODE> / no-key / claimed / busy /
+    timeout / unreachable / error:<Class>. Never raises."""
+    try:
+        key = load_key(default_key_path())
+        seed = load_seed(key)
+    except Exception:
+        return "no-key"
+    session = None
+    try:
+        session, _entry = resolve_named_device(
+            name, force=False, for_conformance=False, timeout=min(timeout, 10.0)
+        )
+        request_id, nonce, ts = _new_request_ids()
+        envelope = build_envelope(
+            request_id=request_id,
+            timestamp_ms=ts,
+            nonce=nonce,
+            key_id=key["keyId"],
+            action="session.status",
+            target_number=None,
+            payload_obj={},
+            seed=seed,
+        )
+        ns = argparse.Namespace(
+            serial=None, device_port=DEFAULT_DEVICE_PORT, tailnet=None,
+            timeout=min(timeout, 10.0), key=None,
+        )
+        resp = send_request(**_request_transport_kwargs(ns, session), envelope=envelope)
+    except DeviceClaimedError:
+        return "claimed"
+    except Exception as e:  # noqa: BLE001 - probe must never crash listing
+        if isinstance(e, (TimeoutError, socket.timeout)):
+            return "timeout"
+        msg = str(e).lower()
+        if "timeout" in msg or "timed out" in msg:
+            return "timeout"
+        if "lock held" in msg or "phone-lock" in msg:
+            return "busy"
+        return "unreachable"
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:
+                pass
+    if not isinstance(resp, dict):
+        return "unreachable"
+    if "result" in resp:
+        return "ok"
+    err = resp.get("error")
+    if isinstance(err, dict) and err.get("code"):
+        return f"err:{err['code']}"
+    return "unreachable"
+
+
 def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
     kind = str(entry.get("kind") or "")
     info: dict[str, object] = {"name": name, "kind": kind, "route": _device_route(entry), "reachable": False, "app_version": None, "api": "no-probe", "claim": None}
@@ -1521,6 +1578,8 @@ def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
                             info["claim"] = info["claim"] or "phone-lock:held"
             except Exception:
                 pass
+        if info["reachable"]:
+            info["api"] = _probe_api(name, entry, timeout=timeout)
         return info
     if kind == "emulator":
         serial = str(entry.get("serial") or "")
@@ -1540,6 +1599,8 @@ def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
                         if line.startswith("versionName="):
                             info["app_version"] = line.split("=", 1)[1]
                             break
+        if info["reachable"]:
+            info["api"] = _probe_api(name, entry, timeout=timeout)
         return info
     if kind == "rtl":
         hostport = str(entry.get("hostport") or "")
@@ -1551,6 +1612,8 @@ def _probe_device(name: str, entry: dict, *, timeout: float) -> dict:
                 if line.startswith("versionName="):
                     info["app_version"] = line.split("=", 1)[1]
                     break
+        if info["reachable"]:
+            info["api"] = _probe_api(name, entry, timeout=timeout)
         return info
     return info
 
@@ -1578,7 +1641,7 @@ def cmd_devices(args: argparse.Namespace) -> int:
         print(json.dumps({"devices": rows}, indent=2, sort_keys=True, ensure_ascii=False))
         return 0
     # human table
-    headers = ["name", "kind", "reachable", "claim", "app_version", "route"]
+    headers = ["name", "kind", "reachable", "api", "claim", "app_version", "route"]
     table = []
     for r in rows:
         table.append({k: ("" if r.get(k) is None else str(r.get(k))) for k in headers})

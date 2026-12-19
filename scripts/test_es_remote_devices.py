@@ -481,5 +481,52 @@ class TestMainDeviceDispatch(unittest.TestCase):
         self.assertEqual(2, rc)
 
 
+class TestProbeApi(unittest.TestCase):
+    """_probe_api: signed session.status classification (mocked transport)."""
+
+    def _key(self, td):
+        seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        pub = M.public_key_base64url(M.ed25519_public_from_seed(seed))
+        key = {"keyId": "k", "label": "k", "seedHex": seed.hex(), "publicKeyBase64Url": pub}
+        return key
+
+    def _run_probe(self, fake_send, resolve_raises=None):
+        sess = M.DeviceSession(name="emu5594", kind="emulator", host="127.0.0.1", port=9999)
+        def fake_resolve(name, force=False, for_conformance=False, timeout=5):
+            if resolve_raises is not None:
+                raise resolve_raises
+            return sess, {"kind": "emulator"}
+        old_send, old_resolve, old_load = M.send_request, M.resolve_named_device, M.load_key
+        try:
+            M.send_request = fake_send
+            M.resolve_named_device = fake_resolve
+            M.load_key = lambda path: self._key(None)
+            return M._probe_api("emu5594", {"kind": "emulator"}, timeout=5)
+        finally:
+            M.send_request, M.resolve_named_device, M.load_key = old_send, old_resolve, old_load
+
+    def test_probe_ok(self):
+        out = self._run_probe(lambda **kw: {"v": 1, "requestId": "r", "result": {"active": True}})
+        self.assertEqual("ok", out)
+
+    def test_probe_err_code(self):
+        out = self._run_probe(lambda **kw: {"v": 1, "requestId": "r", "error": {"code": "AUTH_REFUSED", "message": "x"}})
+        self.assertEqual("err:AUTH_REFUSED", out)
+
+    def test_probe_claimed(self):
+        out = self._run_probe(
+            lambda **kw: {}, resolve_raises=M.DeviceClaimedError("emu5594", "device claimed: x")
+        )
+        self.assertEqual("claimed", out)
+
+    def test_probe_no_key(self):
+        old = M.load_key
+        try:
+            M.load_key = lambda path: (_ for _ in ()).throw(RuntimeError("missing"))
+            self.assertEqual("no-key", M._probe_api("emu5594", {"kind": "emulator"}, timeout=5))
+        finally:
+            M.load_key = old
+
+
 if __name__ == "__main__":
     unittest.main()
