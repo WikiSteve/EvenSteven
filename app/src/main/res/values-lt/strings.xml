@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Pasirinktas SIP variklis nepasiekiamas šioje versijoje. SIP skambučiai atšaukti ir nebus nukreipti į kitą variklį ar SIM.</string>
     <string name="sip_video_not_supported_line">Šioje linijoje nėra vaizdo</string>
     <string name="sip_video_not_available">Vaizdas nepasiekiamas</string>
+    <string name="sip_video_upgrade_failed">Nepavyko įjungti vaizdo įrašo</string>
     <string name="sip_call_rejected">Skambutis atmestas: %1$s</string>
     <string name="route_err_cellular_failed">Nepavyko atlikti SIM skambučio per Android Telecom.</string>
     <string name="route_err_remote_emergency">Skubūs iškvietimai užblokuoti nuotolinio valdymo metu. Skambinkite šiame įrenginyje.</string>

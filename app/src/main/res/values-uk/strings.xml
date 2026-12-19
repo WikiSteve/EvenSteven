@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Вибраний SIP-рушій недоступний у цій збірці. SIP-дзвінки скасовано, і вони не перенаправлятимуться на інший рушій або SIM.</string>
     <string name="sip_video_not_supported_line">На цій лінії немає відео</string>
     <string name="sip_video_not_available">Відео недоступне</string>
+    <string name="sip_video_upgrade_failed">Не вдалося ввімкнути відео</string>
     <string name="sip_call_rejected">Виклик відхилено: %1$s</string>
     <string name="route_err_cellular_failed">Не вдалося здійснити дзвінок через SIM в Android Telecom.</string>
     <string name="route_err_remote_emergency">Екстрені виклики заблоковано під час віддаленого керування. Зателефонуйте з цього пристрою.</string>

@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Izvēlētais SIP dzinējs nav pieejams šajā versijā. SIP zvani tika atcelti un netiks novirzīti uz citu dzinēju vai SIM.</string>
     <string name="sip_video_not_supported_line">Šajā līnijā nav video</string>
     <string name="sip_video_not_available">Video nav pieejams</string>
+    <string name="sip_video_upgrade_failed">Neizdevās ieslēgt video</string>
     <string name="sip_call_rejected">Zvans noraidīts: %1$s</string>
     <string name="route_err_cellular_failed">Neizdevās veikt SIM zvanu caur Android Telecom.</string>
     <string name="route_err_remote_emergency">Ārkārtas zvani ir bloķēti attālinātā vadībā. Zvaniet šajā ierīcē.</string>

@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Абраны SIP-рухавік недаступны ў гэтай зборцы. SIP-выклікі адменены і НЕ будуць пераключацца на іншы рухавік або SIM.</string>
     <string name="sip_video_not_supported_line">Гэтая лінія не мае відэа</string>
     <string name="sip_video_not_available">Відэа недаступна</string>
+    <string name="sip_video_upgrade_failed">Не ўдалося ўключыць відэа</string>
     <string name="sip_call_rejected">Выклік адхілены: %1$s</string>
     <string name="route_err_cellular_failed">Не ўдалося здзейсніць выклік праз SIM у Android Telecom.</string>
     <string name="route_err_remote_emergency">Экстранныя выклікі заблакаваны пры дыстанцыйным кіраванні. Набярыце нумар на гэтай прыладзе.</string>

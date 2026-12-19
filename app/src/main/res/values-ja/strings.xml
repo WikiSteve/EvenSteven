@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">選択したSIPエンジンはこのビルドでは利用できません。SIP通話はキャンセルされ、別のエンジンやSIMにフォールバックしません。</string>
     <string name="sip_video_not_supported_line">この回線はビデオに対応していません</string>
     <string name="sip_video_not_available">ビデオは利用できません</string>
+    <string name="sip_video_upgrade_failed">ビデオをオンにできませんでした</string>
     <string name="sip_call_rejected">通話が拒否されました: %1$s</string>
     <string name="route_err_cellular_failed">Android Telecom経由のSIM発信に失敗しました。</string>
     <string name="route_err_remote_emergency">緊急通報はリモート操作では発信できません。この端末から発信してください。</string>

@@ -80,6 +80,7 @@
     <string name="route_err_sip_engine_unavailable">Selected SIP engine is unavailable in this build. SIP calls were cancelled and will NOT fall back to another engine or SIM.</string>
     <string name="sip_video_not_supported_line">This line has no video</string>
     <string name="sip_video_not_available">Video not available</string>
+    <string name="sip_video_upgrade_failed">Video could not be turned on</string>
     <string name="sip_call_rejected">Call rejected: %1$s</string>
     <string name="route_err_cellular_failed">Failed to place SIM call via Android Telecom.</string>
     <string name="route_err_remote_emergency">Emergency calls are blocked from remote control. Dial on this device.</string>

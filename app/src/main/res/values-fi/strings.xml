@@ -74,6 +74,7 @@
     <string name="route_err_sip_engine_unavailable">Valittu SIP-moottori ei ole saatavilla tässä koontiversiossa. SIP-puhelut peruttiin eikä niitä ohjata toiseen moottoriin tai SIM-korttiin.</string>
     <string name="sip_video_not_supported_line">Tässä linjassa ei ole videota</string>
     <string name="sip_video_not_available">Video ei ole käytettävissä</string>
+    <string name="sip_video_upgrade_failed">Videon käynnistäminen ei onnistunut</string>
     <string name="sip_call_rejected">Puhelu hylätty: %1$s</string>
     <string name="route_err_cellular_failed">SIM-puhelun aloitus Android Telecomin kautta epäonnistui.</string>
     <string name="route_err_remote_emergency">Hätäpuhelut on estetty etäohjauksesta. Soita tällä laitteella.</string>

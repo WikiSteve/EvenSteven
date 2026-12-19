@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SimCard
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -269,6 +270,50 @@ fun StrictRouteErrorDialog(
         icon = {
             Icon(
                 Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = { Text(stringResource(display.titleRes)) },
+        text = { Text(display.message, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(display.confirmRes))
+            }
+        }
+    )
+}
+
+/**
+ * #595: display model for a refused mid-call video upgrade. Unlike a strict
+ * routing block nothing was blocked: the audio call is still up, only the
+ * video direction could not be negotiated. The message carries the engine's
+ * reason (SIP code/phrase or native detail).
+ */
+internal data class VideoUpgradeErrorDisplay(
+    @StringRes val titleRes: Int,
+    val message: String,
+    @StringRes val confirmRes: Int
+)
+
+internal fun videoUpgradeErrorDisplay(message: String): VideoUpgradeErrorDisplay =
+    VideoUpgradeErrorDisplay(
+        titleRes = R.string.sip_video_upgrade_failed,
+        message = message,
+        confirmRes = R.string.close
+    )
+
+@Composable
+fun VideoUpgradeErrorDialog(
+    message: String,
+    onDismiss: () -> Unit
+) {
+    val display = videoUpgradeErrorDisplay(message)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Rounded.VideocamOff,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.error
             )
