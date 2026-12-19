@@ -3,6 +3,7 @@ package org.evensteven.phone.remote
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,7 +82,7 @@ class RemoteControlKeyLoaderTest {
     fun loadEnrolledKeysX509_missingFileYieldsEmptyMap() {
         val filesDir = Files.createTempDirectory("es-rc-loader-missing").toFile()
         try {
-            assertEquals(emptyMap(), RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir))
+            assertTrue(RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir).isEmpty())
         } finally {
             filesDir.deleteRecursively()
         }
@@ -103,32 +104,34 @@ class RemoteControlKeyLoaderTest {
                 Base64.getUrlEncoder().withoutPadding().encodeToString(keyB32))
             assertNotNull(derA)
             assertNotNull(derB)
+            val derABytes = derA!!
+            val derBBytes = derB!!
             // Same-length encodings so a timestamp-preserving rewrite keeps mtime+size identical.
-            assertEquals(derA.size, derB.size)
+            assertEquals(derABytes.size, derBBytes.size)
 
             fun writeKey(keyId: String, der: ByteArray) {
                 val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(der)
                 keysFile.writeText("{\"keys\":[{\"keyId\":\"$keyId\",\"publicKeyBase64Url\":\"$b64\"}]}")
             }
 
-            writeKey("key-a", derA)
+            writeKey("key-a", derABytes)
             val mtime = keysFile.lastModified()
             val size = keysFile.length()
 
             val first = RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir)
             assertEquals(1, first.size)
-            assertArrayEquals(derA, first["key-a"])
+            assertArrayEquals(derABytes, first["key-a"])
 
             // Timestamp-preserving rewrite: revoked key-a, new key-b, same mtime and size.
             // The old mtime*1000+size stamp would be unchanged and wrongly serve key-a.
-            writeKey("key-b", derB)
+            writeKey("key-b", derBBytes)
             keysFile.setLastModified(mtime)
             assertEquals(size, keysFile.length())
 
             val second = RemoteControlKeyLoader.loadEnrolledKeysX509(filesDir)
             assertEquals(1, second.size)
-            assertFalse(second.containsKey("key-a"), "revoked key must not be served after rewrite")
-            assertArrayEquals(derB, second["key-b"])
+            assertFalse("revoked key must not be served after rewrite", second.containsKey("key-a"))
+            assertArrayEquals(derBBytes, second["key-b"])
         } finally {
             filesDir.deleteRecursively()
         }
