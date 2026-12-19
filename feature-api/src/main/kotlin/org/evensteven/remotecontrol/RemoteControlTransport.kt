@@ -363,7 +363,13 @@ class RemoteControlPipeline(
                 )
                 return resp.toByteArray(StandardCharsets.UTF_8)
             } catch (_: Throwable) {
-                return "{\"ok\":false}".toByteArray(StandardCharsets.UTF_8)
+                return RemoteControlEnvelopeJson.encodeResponse(
+                    id = null,
+                    ok = false,
+                    resultJson = null,
+                    errorCode = "INTERNAL",
+                    errorMessage = "internal error",
+                ).toByteArray(StandardCharsets.UTF_8)
             }
         }
     }
@@ -400,6 +406,7 @@ class RemoteControlPipeline(
                 val evicted = cache.remove(k) ?: continue
                 cachedBytes -= evicted.bytes.size.toLong()
             }
+            cache.remove(requestId)?.let { cachedBytes -= it.bytes.size.toLong() }
             cache[requestId] = CacheEntry(bytes.copyOf(), now + responseCacheTtlMs)
             cachedBytes += entrySize
             // ensure order uniqueness
@@ -412,9 +419,10 @@ class RemoteControlPipeline(
         synchronized(cacheLock) {
             val e = cache[requestId] ?: return null
             if (e.expiresAtMs <= now) {
-                // expired; remove
+                // expired; remove (keep byte budget accurate - ccpump #510 defect 10)
                 cache.remove(requestId)
                 cacheOrder.remove(requestId)
+                cachedBytes -= e.bytes.size.toLong()
                 return null
             }
             return e.bytes.copyOf()
